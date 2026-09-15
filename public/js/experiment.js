@@ -2282,7 +2282,7 @@ const Tutorial = (() => {
    ═══════════════════════════════════════════════════════════════ */
 const BlockConfig = (() => {
   async function load() {
-    const res = await fetch("data/blocks-config.json");
+    const res = await fetch(window.CONFIG_PATH ?? "data/blocks-config.json");
     return res.json();
   }
 
@@ -2485,6 +2485,7 @@ const BlockConfig = (() => {
    randomized (or fixed) machine group; see blocks-config.json
    ═══════════════════════════════════════════════════════════════ */
 (async function runExperiment() {
+  if (window.__EXP_RUNNER_OVERRIDE__) return;
   const resolved = await BlockConfig.resolve();
   const { tutorial, debug } = resolved;
 
@@ -2878,7 +2879,7 @@ const BlockConfig = (() => {
        <p>You have completed the experiment. Your responses have been recorded.</p>
        ${scoreHtml}
        <p>We greatly appreciate your time and effort. Before finishing, please answer the following question:</p>
-       <p><strong>Briefly describe the strategy you used to make your predictions. How did you figure out which elements would activate each machine? Were there any patterns you noticed?</strong></p>
+       <p><strong>Did you notice that different machines sometimes overlapped in the elements that active them or leave them idle? If so, did you use this in making your predictions? If not, what strategy did you use instead to predict how a machine would respond to a new element?</strong></p>
        <textarea id="reflection-text" class="reflection-textarea" rows="6"
          placeholder="Write your answer here (you can be as brief or as detailed as you like)..."></textarea>
        <button type="button" class="debrief-ack-btn">Submit &amp; Continue</button>`

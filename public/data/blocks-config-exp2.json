@@ -1,0 +1,81 @@
+{
+  "_comment": "Hierarchy Learning Experiment (Exp 2). Two blocks of 3 machines each. All machines observe 2 accept + 2 reject = 50% acceptance rate. No attention checks in this skeleton.",
+
+  "machines": {
+    "groups": [
+      [1, 2, 3],
+      [4, 5, 6]
+    ]
+  },
+
+  "elements": {
+    "_comment": "16 major classes. With randomizeElementMapping:false, roles are assigned in alphabetical order: eAA→A, eAB→B, eCA→C, eCB→D, eFilF→F … eFilQ→Q.",
+    "majorClasses": ["A","B","C","D","F","G","H","I","J","K","L","M","N","O","P","Q"]
+  },
+
+  "randomization": {
+    "randomizeGroupSelection":       false,
+    "randomizeSlotOrderWithinGroup": false,
+    "randomizeElementMapping":       false,
+    "randomizeMinorVariant":         false
+  },
+
+  "debug": {
+    "skipIntro":           false,
+    "skipTutorial":        true,
+    "skipTransitions":     false,
+    "skipAttentionChecks": true,
+    "attentionFailLimit":  0
+  },
+
+  "blocks": [
+    {
+      "_comment": "Block 1 — Training (accept arms). m1=Machine 1: A≡B accept. m2=Machine 2: C≡D accept. m3=Machine 3: A≡B reject. Each machine: 2 accept + 2 reject = 50%.",
+      "minorVariant": 1,
+      "condition": "training_accept_arms",
+      "trials": [
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eAA",   "state": "a" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eCA",   "state": "a" },
+        { "type": "observation", "machineSlot": "m3", "elementRole": "eFilJ", "state": "a" },
+
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eAB",   "state": "a" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eCB",   "state": "a" },
+        { "type": "observation", "machineSlot": "m3", "elementRole": "eFilK", "state": "a" },
+
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eFilF", "state": "r" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eFilH", "state": "r" },
+        { "type": "observation", "machineSlot": "m3", "elementRole": "eAA",   "state": "r" },
+
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eFilG", "state": "r" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eFilI", "state": "r" },
+        { "type": "observation", "machineSlot": "m3", "elementRole": "eAB",   "state": "r" }
+      ]
+    },
+
+    {
+      "_comment": "Block 2 — Training (reject arm) + Test. m1=Machine 4: C≡D reject (training). m2=Machine 5: Test 1 — common function (A and C accepted → predict B and D). m3=Machine 6: Test 2 — discriminating function (D accepted, B rejected → predict A and C). Each machine: 2 accept + 2 reject in observations = 50%.",
+      "minorVariant": 1,
+      "condition": "training_reject_and_test",
+      "trials": [
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eFilL", "state": "a" },
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eFilM", "state": "a" },
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eCA",   "state": "r" },
+        { "type": "observation", "machineSlot": "m1", "elementRole": "eCB",   "state": "r" },
+
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eAA",   "state": "a" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eCA",   "state": "a" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eFilN", "state": "r" },
+        { "type": "observation", "machineSlot": "m2", "elementRole": "eFilO", "state": "r" },
+
+        { "type": "prediction",  "machineSlot": "m2", "elementRole": "eAB",   "state": "a", "critical": true },
+        { "type": "prediction",  "machineSlot": "m2", "elementRole": "eCB",   "state": "a", "critical": true },
+
+        { "type": "observation", "machineSlot": "m3", "elementRole": "eCB",   "state": "a" },
+        { "type": "observation", "machineSlot": "m3", "elementRole": "eAB",   "state": "r" },
+
+        { "type": "prediction",  "machineSlot": "m3", "elementRole": "eAA",   "state": "r", "critical": true },
+        { "type": "prediction",  "machineSlot": "m3", "elementRole": "eCA",   "state": "a", "critical": true }
+      ]
+    }
+  ]
+}
