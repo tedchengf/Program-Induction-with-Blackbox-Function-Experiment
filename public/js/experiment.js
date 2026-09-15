@@ -1888,7 +1888,7 @@ function buildConsentPages(mode) {
 
        <div class="consent-section">
          <h3>Compensation</h3>
-         <p>You will receive $3 for completing the study. However, if you perform well and make at least three correct predictions, we will offer a bonus of $2. If you withdraw early or fail too many attention checks, no compensation will be provided.</p>
+         <p>You will receive $2 for completing the study. However, if you perform well and make at least three correct predictions, we will offer a bonus of $2. If you withdraw early or fail too many attention checks, no compensation will be provided.</p>
        </div>
 
        <div class="consent-section">
