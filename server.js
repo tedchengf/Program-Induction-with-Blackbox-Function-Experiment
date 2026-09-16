@@ -111,21 +111,57 @@ app.get('/paid', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'pai
 
 // Called at the very start of an experiment session
 app.post('/api/start', async (req, res) => {
+  const client = await pool.connect();
   try {
     const { prolific, mode } = req.body;
 
-    // Pick sequence with the fewest completions (ties broken randomly)
-    const { rows } = await pool.query(
-      'SELECT sequence_id, block_order, completed FROM sequences ORDER BY completed ASC'
-    );
-    const minCompleted = rows[0].completed;
-    const candidates   = rows.filter(r => r.completed === minCompleted);
-    const chosen       = candidates[Math.floor(Math.random() * candidates.length)];
+    await client.query('BEGIN');
+
+    // Fully serialize /api/start with a single advisory lock (auto-released at
+    // COMMIT/ROLLBACK) so concurrent requests are strictly single-file, each
+    // seeing every previously-committed assignment before deciding its own.
+    //
+    // A row-level "FOR UPDATE ... ORDER BY load" was tried first and rejected:
+    // (1) locking rows in an order that depends on live, changing data means two
+    //     concurrent transactions can lock the 4 rows in different orders and
+    //     deadlock; and (2) under READ COMMITTED, a statement that blocks
+    //     mid-execution waiting for a locked row only gets a fresh look at THAT
+    //     row once unblocked — any other data joined into the same statement
+    //     (like our in-flight count) still reflects the snapshot from when the
+    //     statement started waiting, not from when it actually got the lock. A
+    //     request queued behind several others could still end up deciding off
+    //     stale in-flight counts despite being technically serialized.
+    //
+    // Locking first with no attached data, then issuing a brand-new SELECT only
+    // after the lock is held, avoids both: the load query is a fresh statement
+    // that starts (and takes its snapshot) after we already have exclusive
+    // access, so it's always current. This makes a burst of N simultaneous
+    // requests split as evenly as the greedy minimum-load rule allows — e.g.
+    // 8 arriving at once from a balanced state divides exactly 2/2/2/2.
+    await client.query('SELECT pg_advisory_xact_lock(1)');
+
+    // Pick sequence with the fewest (completed + in-flight) subjects, ties broken
+    // randomly. In-flight = started but not yet completed/terminated, capped to
+    // the last 60 minutes so an abandoned tab doesn't permanently skew balancing.
+    const { rows } = await client.query(`
+      SELECT s.sequence_id, s.block_order,
+             s.completed + COALESCE(inflight.n, 0) AS load
+      FROM sequences s
+      LEFT JOIN (
+        SELECT sequence_id, count(*) AS n
+        FROM subjects
+        WHERE state = 'started' AND started_at > NOW() - INTERVAL '60 minutes'
+        GROUP BY sequence_id
+      ) inflight ON inflight.sequence_id = s.sequence_id
+    `);
+    const minLoad    = Math.min(...rows.map(r => parseInt(r.load, 10)));
+    const candidates = rows.filter(r => parseInt(r.load, 10) === minLoad);
+    const chosen      = candidates[Math.floor(Math.random() * candidates.length)];
     const blockOrder   = chosen.block_order.split(',').map(Number);
 
     const pid = req.body.forcedPid ? String(req.body.forcedPid).slice(0, 64) : randomUUID();
 
-    await pool.query(
+    await client.query(
       `INSERT INTO subjects
          (pid, prolific_id, study_id, session_id, sequence_id, block_order, mode, state, started_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, 'started', NOW())`,
@@ -140,11 +176,16 @@ app.post('/api/start', async (req, res) => {
       ]
     );
 
+    await client.query('COMMIT');
+
     console.log(`*** pid=${pid} seq=${chosen.sequence_id} order=${chosen.block_order}`);
     res.json({ pid, sequenceId: chosen.sequence_id, blockOrder });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('*** /api/start error:', err);
     res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
   }
 });
 
