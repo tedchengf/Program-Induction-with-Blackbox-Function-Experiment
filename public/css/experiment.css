@@ -492,10 +492,15 @@ body::after {
 }
 
 /*
- * Multi-column flow: once a column of elements fills the cell's height,
- * additional elements spill into a new column instead of scrolling.
- * --element-col-width / --element-thumb-size / --element-label-size are
- * set per-cell by ElementGrid.setCellItems, shrinking as the item count grows.
+ * Fixed 1- or 2-column grid: once a cell holds 5+ elements it switches to 2
+ * columns (--element-cols, set per-cell by ElementGrid.setCellItems). Using
+ * `fr` tracks (not a fixed column-width) guarantees both columns always fit
+ * inside the cell's actual rendered width, however narrow the viewport —
+ * a fixed-width CSS multi-column layout can create a column wider than the
+ * remaining space, which overflow-x:hidden then clips invisibly. Thumbnail/
+ * label size and row gap shrink (via ElementGrid.applyDensity) so the whole
+ * grid fits the cell's height without needing overflow-y as anything but a
+ * last-resort safety net.
  */
 .element-cell-stack {
   flex: 1;
@@ -504,9 +509,11 @@ body::after {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  column-width: var(--element-col-width, 100%);
+  display: grid;
+  grid-template-columns: repeat(var(--element-cols, 1), minmax(0, 1fr));
+  grid-auto-rows: min-content;
   column-gap: 10px;
-  column-fill: auto;
+  align-content: start;
 }
 
 .element-slot-row {
@@ -515,8 +522,8 @@ body::after {
   align-items: center;
   justify-content: center;
   gap: var(--element-row-inner-gap, 14px);
-  break-inside: avoid;
   width: 100%;
+  min-width: 0;
   margin: 0 0 var(--element-cell-row-gap, 6px) 0;
 }
 
@@ -533,6 +540,8 @@ body::after {
   color: rgba(11, 19, 36, 0.88);
   text-align: left;
   min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* Filled cells: solid Accept (orange) / Reject (blue) */

@@ -45,15 +45,16 @@ const ElementGrid = (() => {
   }
 
   /**
-   * Sizing tiers so a crowded cell shrinks its thumbnails/labels and spills
-   * into additional columns rather than overflowing or requiring scroll.
+   * Base thumbnail/label sizes by item count — a starting point that the
+   * height-based shrink-to-fit below can shrink further. Column count is a
+   * strict rule, not size-tier-dependent: 1 column up to 4 items, 2 columns
+   * from the 5th item on, however large the cell grows.
    */
-  const DENSITY_TIERS = [
-    { max: 4,  thumb: 66, label: 1.10, rowGap: 8, innerGap: 14, col: "100%" },
-    { max: 6,  thumb: 52, label: 0.95, rowGap: 6, innerGap: 10, col: "130px" },
-    { max: 10, thumb: 40, label: 0.82, rowGap: 5, innerGap: 8,  col: "100px" },
-    { max: 16, thumb: 30, label: 0.72, rowGap: 4, innerGap: 6,  col: "80px" },
-    { max: Infinity, thumb: 22, label: 0.62, rowGap: 3, innerGap: 5, col: "62px" },
+  const SIZE_TIERS = [
+    { max: 4,  thumb: 66, label: 1.10, rowGap: 8, innerGap: 14 },
+    { max: 8,  thumb: 52, label: 0.95, rowGap: 6, innerGap: 10 },
+    { max: 14, thumb: 40, label: 0.82, rowGap: 5, innerGap: 8  },
+    { max: Infinity, thumb: 30, label: 0.72, rowGap: 4, innerGap: 6 },
   ];
 
   const cellCounts = {};
@@ -66,23 +67,57 @@ const ElementGrid = (() => {
     return (h - 16) / 3; // 3 rows, 2 × 8px row-gap
   }
 
-  function applyDensity(box, count) {
-    const tier = DENSITY_TIERS.find((t) => count <= t.max);
-    let thumb  = tier.thumb;
-    let label  = tier.label;
-    let rowGap = tier.rowGap;
+  /** Width available to a single column inside this cell, after box padding
+   *  and inter-column gap. Narrow viewports (e.g. a laptop with a browser
+   *  sidebar eating width) can make this small even when height is plentiful —
+   *  the two budgets are independent and both need to hold. */
+  function computeCellWidthBudget(box, cols) {
+    const w = box.getBoundingClientRect().width;
+    if (w < 20) return null;
+    const innerWidth = w - 12; // ~6px box padding each side
+    const colGap = 10 * (cols - 1);
+    return (innerWidth - colGap) / cols;
+  }
 
-    // In single-column mode, shrink thumbnails so all items fit without scrolling
-    if (count > 0 && tier.col === "100%") {
-      const budget = computeCellHeightBudget();
-      if (budget) {
-        const available = budget - 42 - 12; // approx title height + box padding
-        const needed    = count * (thumb + rowGap);
+  function applyDensity(box, count) {
+    const cols = count > 4 ? 2 : 1;
+    const rows = count > 0 ? Math.ceil(count / cols) : 0;
+
+    const tier = SIZE_TIERS.find((t) => count <= t.max);
+    let thumb    = tier.thumb;
+    let label    = tier.label;
+    let rowGap   = tier.rowGap;
+    let innerGap = tier.innerGap;
+
+    if (rows > 0) {
+      // Height constraint: every row must fit the cell's height budget — this
+      // is what guarantees the last element is never clipped by scrolling off
+      // the bottom. Uses row count (already accounts for the column split),
+      // so it applies the same way in 1- or 2-column mode.
+      const heightBudget = computeCellHeightBudget();
+      if (heightBudget) {
+        const available = heightBudget - 42 - 12; // approx title height + box padding
+        const needed    = rows * (thumb + rowGap);
         if (needed > available && available > 0) {
           const scale = available / needed;
-          thumb  = Math.max(18, Math.floor(thumb  * scale));
-          label  = Math.max(0.55, +(label  * scale).toFixed(2));
-          rowGap = Math.max(2,    Math.floor(rowGap * scale));
+          thumb  = Math.max(16, Math.floor(thumb  * scale));
+          label  = Math.max(0.5, +(label  * scale).toFixed(2));
+          rowGap = Math.max(2,   Math.floor(rowGap * scale));
+        }
+      }
+
+      // Width constraint: the thumbnail is a fixed pixel size (not itself
+      // shrinkable by wrapping, unlike the label), so it's what determines
+      // whether a column can ever overflow horizontally. Cap it to a share
+      // of the column's actual width so thumb + gap always leaves the label
+      // real room — the label itself can additionally wrap (see .element-
+      // slot-label overflow-wrap) as a last-resort safety net.
+      const widthBudget = computeCellWidthBudget(box, cols);
+      if (widthBudget) {
+        innerGap = Math.min(innerGap, Math.max(4, Math.floor(widthBudget * 0.12)));
+        const maxThumbForWidth = Math.floor(widthBudget * 0.55) - innerGap;
+        if (maxThumbForWidth > 0 && thumb > maxThumbForWidth) {
+          thumb = Math.max(14, maxThumbForWidth);
         }
       }
     }
@@ -90,8 +125,8 @@ const ElementGrid = (() => {
     box.style.setProperty("--element-thumb-size",    `${thumb}px`);
     box.style.setProperty("--element-label-size",    `${label}rem`);
     box.style.setProperty("--element-cell-row-gap",  `${rowGap}px`);
-    box.style.setProperty("--element-row-inner-gap", `${tier.innerGap}px`);
-    box.style.setProperty("--element-col-width",     tier.col);
+    box.style.setProperty("--element-row-inner-gap", `${innerGap}px`);
+    box.style.setProperty("--element-cols",          `${cols}`);
   }
 
   function setCellTitle(row, col, text) {
