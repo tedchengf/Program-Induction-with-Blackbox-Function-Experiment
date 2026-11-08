@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exp 2 Session Viewer</title>
+  <link rel="stylesheet" href="css/exp2-report.css?v=20261108b">
+  <style>
+    :root {
+      --ink: #0b1324;
+      --dim: rgba(11, 19, 36, 0.56);
+      --line: rgba(11, 19, 36, 0.1);
+      --ground: #eef1f5;
+      --accent: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--ground);
+      color: var(--ink);
+      font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .bar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+      padding: 12px 24px;
+      background: var(--ink);
+      color: #fff;
+    }
+    .bar h1 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: 0.01em; }
+    .bar .source { color: rgba(255, 255, 255, 0.62); font-size: 0.82rem; }
+    .bar .spacer { flex: 1; }
+    .btn {
+      padding: 6px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 7px;
+      background: transparent;
+      color: #fff;
+      font: 600 0.84rem system-ui, sans-serif;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: rgba(255, 255, 255, 0.7); }
+    .btn:focus-visible, .seg button:focus-visible, .step:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+    .seg { display: inline-flex; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 7px; overflow: hidden; }
+    .seg button { padding: 6px 10px; border: 0; background: transparent; color: rgba(255, 255, 255, 0.75); font: 600 0.8rem system-ui, sans-serif; cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+    main { display: flex; flex-direction: column; gap: 20px; max-width: 1400px; margin: 0 auto; padding: 22px 24px 60px; }
+    .card { padding: 18px 20px; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(11, 19, 36, 0.1); }
+    .card > h2 { margin: 0 0 14px; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+    .welcome { max-width: 640px; margin: 60px auto; text-align: center; }
+    .welcome h2 { margin: 0 0 8px; font-size: 1.3rem; text-transform: none; letter-spacing: 0; }
+    .welcome p { margin: 0 0 18px; color: var(--dim); }
+    .drop {
+      display: grid;
+      place-items: center;
+      gap: 10px;
+      padding: 36px;
+      border: 2px dashed rgba(11, 19, 36, 0.22);
+      border-radius: 12px;
+      color: var(--dim);
+    }
+    body.dragging .drop, body.dragging main { outline: 3px solid var(--accent); outline-offset: 4px; }
+    .welcome .btn { border-color: var(--ink); background: var(--ink); }
+    .welcome .btn.is-ghost { background: transparent; color: var(--ink); }
+    .error { color: #c0392b; font-weight: 600; }
+    .stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .stepper .btn { border-color: var(--line); color: var(--ink); }
+    .stepper .btn:hover { border-color: rgba(11, 19, 36, 0.5); }
+    .stepper .where { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .stepper .hint { color: var(--dim); font-size: 0.8rem; }
+    .strip { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 16px; }
+    .step {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 2px solid transparent;
+      border-radius: 4px;
+      background: #cfd5df;
+      cursor: pointer;
+    }
+    .step.is-practice { background: #e7dcc8; }
+    .step.is-sort { background: #f59e0b; }
+    .step.is-probe { background: var(--ink); }
+    .step.is-probe.is-wrong { background: #7a2a22; }
+    .step.is-current { border-color: #f59e0b; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #f59e0b; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: -8px 0 14px; color: var(--dim); font-size: 0.76rem; }
+    .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; background: var(--c); }
+    .panels { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1.3fr); gap: 16px; align-items: start; }
+    @media (max-width: 1100px) { .panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .panels > :last-child { grid-column: 1 / -1; } }
+    @media (max-width: 720px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+    .panel h3 { margin: 0 0 8px; color: var(--dim); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+    .filter { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--dim); font-size: 0.82rem; }
+    .filter select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); background: #fff; }
+    .meta { color: var(--dim); font-size: 0.78rem; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <h1>Exp 2 session viewer</h1>
+    <span class="source" id="source"></span>
+    <span class="spacer"></span>
+    <div class="seg" id="labels" role="group" aria-label="Element labels">
+      <button type="button" data-mode="role" aria-pressed="true" title="Base and symbol (A1, A2, ...); practice a-i">Design roles</button>
+      <button type="button" data-mode="shown" aria-pressed="false" title="The element id the participant saw">As shown</button>
+    </div>
+    <button type="button" class="btn" id="open">Open file…</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+  <main id="app"></main>
+  <script src="js/exp2-report.js?v=20261108b"></script>
+  <script src="js/exp2-viewer.js?v=20261108b"></script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+/* Element palette (js/element-palette.js). Layout and look only: whether items
+   can be dragged is up to the page that mounts one. */
+
+.element-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.palette-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.palette-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(11, 19, 36, 0.74);
+}
+.palette-search {
+  box-sizing: border-box;
+  flex: 0 1 190px;
+  min-width: 90px;
+  padding: 5px 9px;
+  border: 1px solid rgba(11, 19, 36, 0.28);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.82);
+  color: rgb(11, 19, 36);
+  font: inherit;
+  font-size: 0.82rem;
+  /* A page may turn selection off; Safari then refuses typing in fields. */
+  -webkit-user-select: text;
+  user-select: text;
+}
+.palette-search:focus {
+  outline: 2px solid rgba(11, 19, 36, 0.6);
+  outline-offset: 0;
+  background: #fff;
+}
+
+/* Two rows, then scroll, so a long list can't crowd out the page. */
+.palette-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 3px;
+  max-height: 118px;
+  overflow-y: auto;
+}
+.palette-items:empty {
+  display: none;
+}
+.palette-items::-webkit-scrollbar {
+  width: 9px;
+}
+.palette-items::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: rgba(11, 19, 36, 0.4) padding-box;
+}
+
+.palette-item {
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  width: auto;
+  margin: 0;
+  padding: 2px;
+  border-radius: 6px;
+}
+.palette-item[hidden] {
+  display: none;
+}
+.palette-item img {
+  width: 40px;
+  height: 40px;
+}
+.palette-item .element-slot-label {
+  font-size: 0.62rem;
+  line-height: 1;
+  text-align: center;
+}
+.palette-item.elem-highlight {
+  background: rgba(255, 196, 0, 0.5);
+  box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.85);
+}
+
+.palette-empty {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 0.82rem;
+  color: rgba(11, 19, 36, 0.66);
+}

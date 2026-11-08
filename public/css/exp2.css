@@ -1,0 +1,998 @@
+/* Exp 2b only (loaded by exp2.html after experiment.css).
+ *
+ * 1. Ledger: the left panel lists every machine (one row each, Active | Idle)
+ *    and is never wiped, so the training history stays on screen at test.
+ * 2. Multi-observation screens: 2-4 results from one machine are shown at
+ *    once as a 2-column grid of scaled-down canvas rows (exp2-runner.js sets
+ *    --obs-zoom so the whole screen fits without scrolling).
+ */
+
+/* ── 1. Ledger ───────────────────────────────────────────── */
+
+#element-panel {
+  flex-basis: 34%;
+}
+/* The rest of the width, whatever the ledger takes. */
+#machine-panel {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* experiment.css lets a background layer run 40px past the page. overflow: hidden
+   still allows scrolling from code, which would slide the whole screen. */
+body {
+  overflow: clip;
+}
+
+#element-grid.ledger {
+  /* exp2-runner.js sets these and grid-template-rows from the block's trials:
+     a machine with more than 4 symbols in a cell gets a 2-line row. */
+  --ledger-rows: 12;
+  --ledger-lines: 12;
+  --ledger-head-h: 22px;
+  --ledger-line-h: calc((100vh - 24px - var(--ledger-head-h) - var(--ledger-rows) * 4px) / var(--ledger-lines));
+  /* Height bound: one line minus its label. The width bound is applied per
+     cell below, from the cell's own width (container units). */
+  --ledger-icon: clamp(14px, calc(var(--ledger-line-h) - 18px), 40px);
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 4px 6px;
+  align-content: start;
+}
+
+.ledger-head {
+  align-self: end;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+  color: rgba(11, 19, 36, 0.62);
+}
+.ledger-head--active { color: rgb(204, 82, 0); }
+.ledger-head--idle   { color: rgb(0, 140, 190); }
+
+.ledger-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: rgba(11, 19, 36, 0.85);
+  border-radius: 4px;
+}
+
+#element-grid.ledger .element-box {
+  container-type: inline-size;
+  padding: 2px 4px;
+  gap: 0;
+  border-radius: 5px;
+  border-top-width: 1px;
+  box-shadow: none;
+  justify-content: center;
+}
+#element-grid.ledger .element-cell-title {
+  display: none;
+}
+/* At most 4 on a line, however wide the cell (a fifth would split a family's
+   pair), and a part-filled last line stays centred. --cell-icon has to be set
+   here: container units mean nothing on the .element-box container itself. */
+#element-grid.ledger .element-cell-stack {
+  --cell-icon: min(var(--ledger-icon), calc((100cqw - 14px) / 4));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  max-width: calc(4 * var(--cell-icon) + 14px);
+  margin-inline: auto;
+  overflow: hidden;
+}
+#element-grid.ledger .element-slot-row {
+  flex-direction: column;
+  width: auto;
+  margin: 0;
+  gap: 0;
+}
+/* Up to 4 symbols must fit on one line within the cell's own width: 4 icons,
+   2px within a family's pair and 8px between pairs, so a family reads as a unit. */
+#element-grid.ledger .element-slot-row img {
+  width: var(--cell-icon);
+  height: var(--cell-icon);
+}
+#element-grid.ledger .element-slot-row:nth-child(4n + 2) {
+  margin-right: 6px;
+}
+#element-grid.ledger .element-slot-label {
+  font-size: 0.6rem;
+  line-height: 1;
+  text-align: center;
+}
+
+/* Rows appear when their machine is first shown; space stays reserved. */
+.ledger-hidden {
+  visibility: hidden;
+}
+
+/* The machine on screen right now. */
+.ledger-name.ledger-current {
+  background: rgba(11, 19, 36, 0.86);
+  color: #fff;
+}
+#element-grid.ledger .element-box.ledger-current {
+  outline: 2px solid rgba(11, 19, 36, 0.7);
+  outline-offset: -1px;
+}
+
+/* ── 2. Canvas fit and multi-observation screens ─────────── */
+
+/* Every screen is scaled (exp2-runner.js sets --obs-zoom) so it fits the
+   canvas without scrolling, down to ~720px-tall windows. */
+#machine-canvas.fit-rows #machine-rows-wrapper {
+  padding-block: 12px;
+}
+#machine-canvas.fit-rows .machine-row {
+  zoom: var(--obs-zoom, 1);
+  /* the machine PNG overflows its strip by ~108px above; reserve it */
+  padding-top: 110px;
+  width: var(--machine-strip-width, 920px);
+  margin-inline: auto;
+}
+
+#machine-canvas.multi-obs {
+  --machine-caption-margin-top: 7.5rem;
+  --machine-caption-font-size: 2.6rem;
+  --machine-caption-inline-img-size: 64px;
+}
+#machine-canvas.multi-obs #machine-rows-wrapper {
+  display: grid;
+  grid-template-columns: repeat(var(--obs-cols, 2), max-content);
+  justify-content: center;
+  align-content: center;
+  gap: 16px;
+  padding-block: 12px;
+}
+#machine-canvas.multi-obs .machine-row-caption {
+  max-width: 100%;
+}
+
+/* ── 3. Sorting table (exp2-sorter.js) ───────────────────── */
+
+/* Keep the machine screen clear of the closed drawer's handle. */
+#machine-panel {
+  padding-right: 54px;
+}
+
+#element-grid.ledger .element-slot-row,
+#element-grid.ledger .element-box.has-content {
+  cursor: grab;
+  touch-action: none;
+}
+#element-grid,
+#sort-table {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#sort-table {
+  --sort-width: 30px;
+  --sort-ink: rgb(11, 19, 36);
+  position: absolute;
+  top: var(--trial-header-h);  /* the question banner stays in view above it */
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  width: var(--sort-width);
+  overflow: clip;
+  /* Shower glass: what's behind turns into soft colour, never readable shapes. */
+  background: rgba(233, 238, 246, 0.46);
+  -webkit-backdrop-filter: blur(30px) saturate(130%);
+  backdrop-filter: blur(30px) saturate(130%);
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.7),
+    -10px 0 34px rgba(11, 19, 36, 0.16);
+  transition: width 0.2s ease;
+}
+#sort-table.is-sliding {
+  transition: none;
+}
+
+#sort-handle {
+  flex: 0 0 30px; /* HANDLE_W in exp2-sorter.js */
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: rgba(11, 19, 36, 0.86);
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.sort-handle-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.sort-handle-arrow {
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1;
+}
+#sort-table:not(.is-closed) .sort-handle-arrow {
+  transform: rotate(180deg);
+}
+#sort-handle:focus-visible {
+  outline: 3px solid rgb(255, 196, 0);
+  outline-offset: -3px;
+}
+
+#sort-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+/* The fine grain and sheen of frosted glass, over the blur and under the content. */
+#sort-body::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(115deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.2)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+#sort-table.is-closed #sort-body {
+  visibility: hidden;
+}
+
+#sort-palette {
+  flex: none;
+  position: relative;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.6);
+}
+#sort-palette .palette-item {
+  cursor: grab;
+  touch-action: none;
+}
+
+#sort-toolbar {
+  flex: none;
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.6);
+}
+#sort-add {
+  flex: none;
+  padding: 8px 14px;
+  border: 1px solid rgba(11, 19, 36, 0.3);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--sort-ink);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#sort-add:hover {
+  background: #fff;
+}
+#sort-trash {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border: 2px dashed rgba(170, 40, 40, 0.5);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.34);
+  color: rgb(140, 30, 30);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+}
+#sort-trash.sort-drop {
+  border-style: solid;
+  border-color: rgb(170, 40, 40);
+  background: rgba(170, 40, 40, 0.22);
+}
+
+#sort-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+/* Always visible, even on macOS, so a box below the fold can't go unnoticed. */
+#sort-canvas::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+#sort-canvas::-webkit-scrollbar-track {
+  background: rgba(11, 19, 36, 0.07);
+}
+#sort-canvas::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: rgba(11, 19, 36, 0.42) padding-box;
+}
+#sort-hint {
+  position: absolute;
+  top: 40%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 24px;
+  color: rgba(11, 19, 36, 0.72);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* The grab strip above the name keeps full boxes easy to pick up. */
+.sort-box {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: max-content;
+  min-width: 120px; /* NEW_BOX in exp2-sorter.js */
+  min-height: 84px;
+  max-width: 440px;
+  padding: 14px 8px 8px;
+  border: 1.5px solid rgba(11, 19, 36, 0.32);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 2px 8px rgba(11, 19, 36, 0.08);
+  cursor: grab;
+  touch-action: none;
+}
+#sort-canvas > .sort-box {
+  position: absolute;
+}
+.sort-box {
+  position: relative;
+}
+.sort-box-copy {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  height: 14px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: rgba(11, 19, 36, 0.62);
+  font: inherit;
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 14px;
+  cursor: pointer;
+}
+.sort-box-copy:hover {
+  background: rgba(11, 19, 36, 0.14);
+  color: rgb(11, 19, 36);
+}
+.sort-box-copy:focus-visible {
+  outline: 2px solid rgba(11, 19, 36, 0.7);
+}
+.sort-box.is-empty > .sort-box-copy {
+  display: none;
+}
+.sort-box-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sort-box-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sort-box-name {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(11, 19, 36, 0.24);
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  color: rgb(11, 19, 36);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: text;
+  touch-action: auto;
+  /* #sort-table turns selection off; Safari then refuses typing in fields. */
+  -webkit-user-select: text;
+  user-select: text;
+}
+.sort-box-name::placeholder {
+  color: rgba(11, 19, 36, 0.48);
+  font-weight: 400;
+}
+.sort-box-name:focus {
+  outline: 2px solid rgba(11, 19, 36, 0.6);
+  outline-offset: 0;
+  background: #fff;
+}
+/* Nested boxes share one width, set by the widest thing in the stack. */
+.sort-box .sort-box {
+  width: auto;
+  max-width: 100%;
+}
+.sort-box[data-depth="1"] {
+  background: rgba(223, 229, 238, 0.92);
+}
+.sort-box[data-depth="2"] {
+  background: rgba(201, 210, 224, 0.94);
+}
+.sort-box.is-empty {
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: none;
+}
+.sort-box.sort-drop {
+  outline: 3px solid rgba(11, 19, 36, 0.8);
+  outline-offset: 1px;
+}
+
+.sort-token {
+  flex-direction: column;
+  flex: none;
+  gap: 1px;
+  width: auto;
+  margin: 0;
+  padding: 2px;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+}
+.sort-token img {
+  width: 42px;
+  height: 42px;
+}
+.sort-token .element-slot-label {
+  font-size: 0.62rem;
+  line-height: 1;
+  text-align: center;
+}
+/* Neutral on purpose: orange and blue mean active and idle in the ledger. */
+.sort-token.elem-highlight {
+  background: rgba(255, 196, 0, 0.5);
+  box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.85);
+}
+
+.sort-lifted {
+  opacity: 0.3;
+  pointer-events: none;
+}
+.sort-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9000;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(11, 19, 36, 0.3);
+  opacity: 0.92;
+  pointer-events: none;
+}
+body.sort-active,
+body.sort-active * {
+  cursor: grabbing !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sort-table {
+    transition: none;
+  }
+}
+
+/* ── 4. Question banner ──────────────────────────────────── */
+
+/* A shared height, so the workbench can start where the banner ends. */
+#experiment-container {
+  --trial-header-h: max(96px, 12vh);
+}
+#machine-panel {
+  grid-template-rows: var(--trial-header-h) minmax(0, 1fr) 18%;
+}
+#trial-header {
+  padding: 6px 24px;
+}
+/* Replaced by #trial-focus, which names the actual machine and elements. */
+#trial-preamble {
+  display: none;
+}
+/* The engine's running tally; each outcome already says correct or incorrect. */
+#score-display {
+  display: none;
+}
+#trial-focus {
+  margin-top: 2px;
+  color: rgba(11, 19, 36, 0.82);
+  font-size: 1.1rem;
+  line-height: 1.6;
+}
+.trial-machine {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-weight: 700;
+  cursor: default;
+}
+.trial-machine:hover {
+  background: rgba(255, 196, 0, 0.5);
+}
+.trial-chip {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 4px;
+  width: auto;
+  margin: 0 2px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(11, 19, 36, 0.07);
+  vertical-align: middle;
+  cursor: grab;
+  touch-action: none;
+}
+.trial-chip img {
+  width: 26px;
+  height: 26px;
+}
+.trial-chip .element-slot-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.trial-chip.elem-highlight {
+  background: rgba(255, 196, 0, 0.5);
+  box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.85);
+}
+.trial-focus-note {
+  margin-left: 8px;
+  color: rgba(11, 19, 36, 0.62);
+  font-size: 0.86rem;
+}
+.trial-outcome {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.trial-outcome.is-correct {
+  color: rgb(20, 120, 70);
+}
+.trial-outcome.is-incorrect {
+  color: rgb(170, 40, 40);
+}
+#element-grid.ledger .element-box.ledger-peek,
+.ledger-name.ledger-peek {
+  outline: 3px solid rgb(205, 150, 0);
+  outline-offset: -1px;
+}
+
+/* ── 5. Set highlight (exp2-set-highlight.js) ────────────── */
+
+/* Solid: one contains the other. Slashes: they only partly overlap. */
+#element-grid.ledger .element-box.set-source,
+.sort-box.set-source {
+  outline: 2px solid rgba(11, 19, 36, 0.78);
+  outline-offset: 1px;
+}
+#element-grid.ledger .element-box[data-col="0"].set-subset {
+  background: rgba(255, 158, 92, 0.96);
+  box-shadow: 0 0 0 2px rgba(255, 102, 0, 0.9);
+}
+#element-grid.ledger .element-box[data-col="1"].set-subset {
+  background: rgba(112, 212, 250, 0.96);
+  box-shadow: 0 0 0 2px rgba(0, 170, 225, 0.9);
+}
+#element-grid.ledger .element-box[data-col="0"].set-overlap {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 102, 0, 0.42) 0 6px, transparent 6px 13px);
+  box-shadow: 0 0 0 2px rgba(255, 102, 0, 0.5);
+}
+#element-grid.ledger .element-box[data-col="1"].set-overlap {
+  background-image: repeating-linear-gradient(135deg, rgba(0, 170, 225, 0.42) 0 6px, transparent 6px 13px);
+  box-shadow: 0 0 0 2px rgba(0, 170, 225, 0.5);
+}
+.sort-box.set-subset {
+  background: rgba(255, 214, 102, 0.92);
+  box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.9);
+}
+.sort-box.set-overlap {
+  background-image: repeating-linear-gradient(135deg, rgba(200, 150, 0, 0.42) 0 6px, transparent 6px 13px);
+  box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.5);
+}
+.element-slot-row.set-shared {
+  border-radius: 6px;
+  background: rgba(255, 214, 102, 0.75);
+  box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.85);
+}
+
+/* ── 6. Practice: guide banner, tour ring, reveal ────────── */
+
+/* Practice screens: the workbench waits for the tour. */
+body.workbench-off #sort-table {
+  display: none;
+}
+/* Tour, sorting and reveal: no trial on screen, and a taller banner for the text. */
+body.exp2-interlude #trial-bottom {
+  visibility: hidden;
+}
+body.exp2-interlude #experiment-container {
+  --trial-header-h: max(118px, 15vh);
+}
+
+#trial-header.is-guided > :not(#trial-guide) {
+  display: none;
+}
+#trial-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 22px;
+  width: 100%;
+  max-width: 980px;
+  text-align: left;
+}
+#trial-guide[hidden] {
+  display: none;
+}
+.guide-copy {
+  min-width: 0;
+}
+.guide-eyebrow {
+  margin: 0 0 3px;
+  color: rgb(150, 98, 0);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+#trial-guide.is-done .guide-eyebrow::after {
+  content: "  \2713";
+  color: rgb(20, 120, 70);
+}
+.guide-text {
+  margin: 0;
+  color: rgb(11, 19, 36);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.guide-status {
+  margin: 4px 0 0;
+  color: rgba(11, 19, 36, 0.62);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.guide-status[hidden] {
+  display: none;
+}
+.guide-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.guide-btn {
+  padding: 9px 24px;
+  border: 1px solid rgba(11, 19, 36, 0.25);
+  border-radius: 8px;
+  background: #fff;
+  color: rgb(11, 19, 36);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.guide-btn.is-primary {
+  border-color: transparent;
+  background: rgb(11, 19, 36);
+  color: #fff;
+}
+.guide-btn.is-primary:hover:not(:disabled) {
+  background: rgb(34, 46, 72);
+}
+.guide-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.guide-btn:focus-visible,
+.guide-link:focus-visible {
+  outline: 3px solid rgb(255, 196, 0);
+  outline-offset: 2px;
+}
+.guide-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgba(11, 19, 36, 0.6);
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Points at the thing a tour step is about; never in the way of the pointer. */
+.guide-ring {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  border: 3px solid rgb(232, 160, 0);
+  border-radius: 10px;
+  box-shadow: 0 0 0 4px rgba(255, 196, 0, 0.28), 0 0 18px rgba(255, 170, 0, 0.45);
+  pointer-events: none;
+  animation: guide-pulse 1.4s ease-in-out infinite;
+}
+.guide-ring[hidden] {
+  display: none;
+}
+@keyframes guide-pulse {
+  50% { box-shadow: 0 0 0 9px rgba(255, 196, 0, 0.1), 0 0 26px rgba(255, 170, 0, 0.3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-ring { animation: none; }
+}
+
+/* The reveal: nothing on the workbench can be picked up. */
+#sort-table.is-locked .sort-box,
+#sort-table.is-locked .sort-token,
+#sort-table.is-locked .palette-item {
+  cursor: default;
+}
+#sort-table.is-locked .sort-box-copy {
+  display: none;
+}
+#sort-table.is-revealing #sort-palette,
+#sort-table.is-revealing #sort-toolbar {
+  display: none;
+}
+#sort-reveal {
+  flex: none;
+  position: relative;
+  max-height: 58%;
+  overflow: auto;
+  padding: 10px 12px 0;
+}
+#sort-reveal[hidden] {
+  display: none;
+}
+.reveal-head,
+.reveal-mine {
+  margin: 0 0 8px;
+  color: var(--sort-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.reveal-mine {
+  margin: 12px -12px 0;
+  padding: 7px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.7);
+}
+.reveal-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 14px;
+}
+.reveal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.reveal-pattern {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* The history's own colours for active and idle. */
+.reveal-state {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.reveal-state.is-a {
+  background: rgba(255, 140, 60, 0.2);
+  color: rgb(176, 70, 0);
+}
+.reveal-state.is-r {
+  background: rgba(0, 170, 225, 0.16);
+  color: rgb(0, 112, 152);
+}
+.sort-box.reveal-group {
+  min-width: 0;
+  min-height: 0;
+  padding: 8px;
+  border: 2px solid rgba(11, 19, 36, 0.6);
+  cursor: default;
+}
+.reveal-found {
+  margin: 0;
+  color: rgb(20, 120, 70);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+/* How each machine combines the groups: one row per machine, the groups it
+   activated with side by side in the history's active colour, the rest in idle. */
+.reveal-head--combine {
+  margin-top: 12px;
+}
+.reveal-combine {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 6px 10px;
+}
+.combine-row {
+  display: contents;
+}
+.combine-machine {
+  color: var(--sort-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.combine-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+}
+.combine-side.is-a {
+  background: rgba(255, 140, 60, 0.2);
+}
+.combine-side.is-r {
+  background: rgba(0, 170, 225, 0.16);
+}
+.combine-label {
+  min-width: 2.6em;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.combine-side.is-a .combine-label {
+  color: rgb(176, 70, 0);
+}
+.combine-side.is-r .combine-label {
+  color: rgb(0, 112, 152);
+}
+.combine-plus {
+  color: var(--sort-ink);
+  font-weight: 700;
+}
+.sort-box.reveal-chip {
+  min-width: 0;
+  min-height: 0;
+  padding: 3px;
+  border: 1.5px solid rgba(11, 19, 36, 0.5);
+  cursor: default;
+}
+.reveal-chip .sort-token img {
+  width: 28px;
+  height: 28px;
+}
+.reveal-chip .sort-token .element-slot-label {
+  font-size: 0.56rem;
+}
+.reveal-note {
+  max-width: 60ch;
+  margin: 8px 0 0;
+  color: var(--sort-ink);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+/* Numbered steps on instruction pages (the practice's four parts). */
+#intro-content ol {
+  margin: 0 0 12px 1.4em;
+}
+#intro-content ol li {
+  margin-bottom: 6px;
+}
+
+/* experiment.css has no rule for this, so the engine's "hidden" did nothing and
+   Decline & Exit showed on every intro page (Exp 1 too). Only consent's last page shows it. */
+#intro-exit-btn.hidden {
+  display: none;
+}
+
+/* ── 7. Pilot report on the last page (debug.showProbeSummary) ── */
+#intro-card:has(.pilot-report) {
+  width: min(1240px, 96vw);
+  max-height: 94vh;
+}
+.pilot-report {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 24px -48px -24px;
+  padding: 18px 48px 32px;
+  border-top: 1px solid rgba(11, 19, 36, 0.1);
+  background: #f4f6f9;
+}
+.pilot-report-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pilot-report-bar p {
+  margin: 0;
+}
+.pilot-report-eyebrow {
+  color: #b45309;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pilot-report-note {
+  color: rgba(11, 19, 36, 0.56);
+  font-size: 0.82rem;
+}
+.pilot-report-actions {
+  display: flex;
+  gap: 8px;
+}
+.pilot-btn {
+  padding: 8px 14px;
+  border: 1px solid rgba(11, 19, 36, 0.2);
+  border-radius: 8px;
+  background: #fff;
+  color: #0b1324;
+  font: 600 0.88rem system-ui, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pilot-btn:hover {
+  border-color: rgba(11, 19, 36, 0.45);
+}
+.pilot-btn.is-primary {
+  border-color: #0b1324;
+  background: #0b1324;
+  color: #fff;
+}
+.pilot-btn:focus-visible {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
+}
+/* experiment.css styles #intro-content h3 and p for instruction pages; the
+   report keeps its own. */
+#intro-content .rpt {
+  font-size: 14px;
+  line-height: 1.45;
+}
+#intro-content .rpt p,
+#intro-content .rpt h3 {
+  margin: 0;
+}
+#intro-content .rpt h3 {
+  font-size: 0.78rem;
+  color: inherit;
+}

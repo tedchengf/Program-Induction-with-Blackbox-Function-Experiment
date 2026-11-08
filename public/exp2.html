@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hierarchy Learning Experiment</title>
   <link rel="stylesheet" href="css/experiment.css">
+  <!-- ?v= gets browsers past any older cached copy; bump it if that bites again -->
+  <link rel="stylesheet" href="css/element-palette.css?v=20261108b">
+  <link rel="stylesheet" href="css/exp2.css?v=20261108b">
+  <link rel="stylesheet" href="css/exp2-report.css?v=20261108b">
 </head>
 <body>
   <!-- Introduction overlay (covers everything until dismissed) -->
@@ -31,36 +35,26 @@
 
   <div id="experiment-container">
 
-    <!-- LEFT PANEL: 3×2 cells — Accept | Reject per machine (set per block) -->
+    <!-- LEFT PANEL: ledger — one row per machine, kept for the whole session.
+         Rows are built here, before experiment2.js reads .element-box cells. -->
     <div id="element-panel">
-      <div id="element-grid">
-        <div class="element-box" data-row="0" data-col="0">
-          <div class="element-cell-title">— Active</div>
-          <div class="element-cell-stack"></div>
-        </div>
-        <div class="element-box" data-row="0" data-col="1">
-          <div class="element-cell-title">— Idle</div>
-          <div class="element-cell-stack"></div>
-        </div>
-
-        <div class="element-box" data-row="1" data-col="0">
-          <div class="element-cell-title">— Active</div>
-          <div class="element-cell-stack"></div>
-        </div>
-        <div class="element-box" data-row="1" data-col="1">
-          <div class="element-cell-title">— Idle</div>
-          <div class="element-cell-stack"></div>
-        </div>
-
-        <div class="element-box" data-row="2" data-col="0">
-          <div class="element-cell-title">— Active</div>
-          <div class="element-cell-stack"></div>
-        </div>
-        <div class="element-box" data-row="2" data-col="1">
-          <div class="element-cell-title">— Idle</div>
-          <div class="element-cell-stack"></div>
-        </div>
+      <div id="element-grid" class="ledger">
+        <div class="ledger-head"></div>
+        <div class="ledger-head ledger-head--active">Active</div>
+        <div class="ledger-head ledger-head--idle">Idle</div>
       </div>
+      <script>
+        (function buildLedger(rows) {
+          const grid = document.getElementById("element-grid");
+          for (let r = 0; r < rows; r++) {
+            grid.insertAdjacentHTML("beforeend",
+              `<div class="ledger-name ledger-hidden" data-row="${r}"></div>` +
+              [0, 1].map((c) =>
+                `<div class="element-box ledger-hidden" data-row="${r}" data-col="${c}">` +
+                `<div class="element-cell-title"></div><div class="element-cell-stack"></div></div>`).join(""));
+          }
+        })(12);
+      </script>
     </div>
 
     <!-- RIGHT PANEL: machine display + trial header -->
@@ -69,6 +63,16 @@
         <div id="score-display" class="hidden">Score: <span id="score-correct">0</span> / <span id="score-total">0</span></div>
         <h2 id="trial-title"></h2>
         <p id="trial-preamble"></p>
+        <div id="trial-focus"></div>
+        <!-- Practice instructions (exp2-guide.js); replaces the banner while shown -->
+        <div id="trial-guide" hidden>
+          <div class="guide-copy">
+            <p class="guide-eyebrow"></p>
+            <p class="guide-text"></p>
+            <p class="guide-status" hidden></p>
+          </div>
+          <div class="guide-actions"></div>
+        </div>
       </div>
       <div id="machine-canvas">
         <div id="machine-rows-wrapper"></div>
@@ -100,14 +104,40 @@
       </div>
     </div>
 
+    <!-- WORKBENCH: slides out from the right, frosted glass over the machines -->
+    <aside id="sort-table" aria-label="Workbench">
+      <button id="sort-handle" type="button" title="Drag to slide, or click to open and close">
+        <span class="sort-handle-arrow" aria-hidden="true">&lsaquo;</span>
+        <span class="sort-handle-label">Workbench</span>
+      </button>
+      <div id="sort-body">
+        <div id="sort-palette"></div>
+        <div id="sort-toolbar">
+          <button id="sort-add" type="button">+ New box</button>
+          <div id="sort-trash">Drag here to delete</div>
+        </div>
+        <!-- The practice's actual groups, above the participant's boxes (exp2-practice.js) -->
+        <div id="sort-reveal" hidden></div>
+        <div id="sort-canvas">
+          <p id="sort-hint">Drag elements here to sort them.<br>Drop a box onto another box to put it inside.</p>
+        </div>
+      </div>
+    </aside>
+
   </div>
 
-  <!-- Override experiment.js defaults before loading it -->
+  <!-- Override engine defaults before loading it -->
   <script>
-    window.CONFIG_PATH            = "data/blocks-config-exp2.json";
+    window.CONFIG_PATH            = "data/blocks-config-exp2b.json";
     window.__EXP_RUNNER_OVERRIDE__ = true;
   </script>
-  <script src="js/experiment.js"></script>
-  <script src="js/exp2-runner.js"></script>
+  <script src="js/experiment2.js?v=20261108b"></script>
+  <script src="js/element-palette.js?v=20261108b"></script>
+  <script src="js/exp2-set-highlight.js?v=20261108b"></script>
+  <script src="js/exp2-sorter.js?v=20261108b"></script>
+  <script src="js/exp2-guide.js?v=20261108b"></script>
+  <script src="js/exp2-practice.js?v=20261108b"></script>
+  <script src="js/exp2-report.js?v=20261108b"></script>
+  <script src="js/exp2-runner.js?v=20261108b"></script>
 </body>
 </html>

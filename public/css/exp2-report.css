@@ -1,0 +1,197 @@
+/* Exp 2 session report (exp2-report.js): the pilot end screen and exp2-viewer.html.
+   Tables follow the backend's debug pages (server.js): dark header, white rows,
+   a light hover tint. Orange and blue are the History's active and idle. */
+
+/* On :root so pieces drawn outside a .rpt container (the viewer's panels) get them too. */
+:root {
+  --rpt-ink: #0b1324;
+  --rpt-dim: rgba(11, 19, 36, 0.56);
+  --rpt-line: rgba(11, 19, 36, 0.1);
+  --rpt-head: #1c2333;
+  --rpt-hover: #f0f6ff;
+  --rpt-a: #c25200;
+  --rpt-a-bg: rgba(255, 140, 60, 0.18);
+  --rpt-a-strong: #e8690f;
+  --rpt-r: #00739c;
+  --rpt-r-bg: rgba(0, 170, 225, 0.15);
+  --rpt-r-strong: #0596c8;
+  --rpt-yes: #1a7a3a;
+  --rpt-no: #c0392b;
+}
+.rpt {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  color: var(--rpt-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+}
+.rpt *, .rpt *::before, .rpt *::after { box-sizing: border-box; }
+
+.rpt-section { display: flex; flex-direction: column; gap: 10px; }
+.rpt-h {
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rpt-line);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.rpt-sub { margin: 4px 0 0; color: var(--rpt-dim); font-size: 0.8rem; font-weight: 600; }
+.rpt-note { margin: 0; max-width: 72ch; color: var(--rpt-dim); font-size: 0.82rem; }
+.rpt-empty { margin: 0; color: var(--rpt-dim); font-style: italic; }
+.rpt-dim { color: var(--rpt-dim); }
+.rpt-small { font-size: 0.75rem; font-weight: 700; }
+.rpt-null { color: #b8bcc6; }
+.rpt-yes { color: var(--rpt-yes); font-weight: 700; }
+.rpt-no { color: var(--rpt-no); font-weight: 700; }
+.rpt code { font: 600 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* ── Chips: label over value ── */
+.rpt-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rpt-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 92px;
+  padding: 7px 11px;
+  border: 1px solid var(--rpt-line);
+  border-radius: 8px;
+  background: #fff;
+}
+.rpt-chip-label {
+  color: var(--rpt-dim);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.rpt-chip-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ── Tables ── */
+.rpt-table-wrap {
+  overflow-x: auto;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(11, 19, 36, 0.12);
+}
+.rpt-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.rpt-table th {
+  padding: 7px 10px;
+  background: var(--rpt-head);
+  color: #fff;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+.rpt-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--rpt-line);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.rpt-table tr:last-child td { border-bottom: none; }
+.rpt-table tbody tr:hover td { background: var(--rpt-hover); }
+.rpt-table .is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.rpt-detail { white-space: normal; font-size: 0.76rem; }
+
+/* ── Pills: a = active, r = idle (1 probably, 2 definitely), n = neutral ── */
+.rpt-pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rpt-pill.is-a1 { background: var(--rpt-a-bg); color: var(--rpt-a); }
+.rpt-pill.is-a2 { background: var(--rpt-a-strong); color: #fff; }
+.rpt-pill.is-r1 { background: var(--rpt-r-bg); color: var(--rpt-r); }
+.rpt-pill.is-r2 { background: var(--rpt-r-strong); color: #fff; }
+.rpt-pill.is-n { background: rgba(11, 19, 36, 0.08); color: #3a3f4e; }
+
+/* ── Elements and boxes: the Workbench's own sizes, so arrangements fit ── */
+.rpt-token {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+.rpt-token img { display: block; width: 42px; height: 42px; }
+.rpt-token-label { font-size: 0.62rem; font-weight: 600; line-height: 1; }
+.rpt-table .rpt-token img, .rpt-line .rpt-token img, .rpt-question .rpt-token img { width: 28px; height: 28px; }
+.rpt-token.is-current { background: rgba(255, 196, 0, 0.45); box-shadow: 0 0 0 2px rgba(170, 120, 0, 0.8); }
+
+.rpt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: max-content;
+  min-width: 120px;
+  min-height: 84px;
+  max-width: 440px;
+  padding: 14px 8px 8px;
+  border: 1.5px solid rgba(11, 19, 36, 0.32);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(11, 19, 36, 0.08);
+}
+.rpt-box .rpt-box { width: auto; max-width: 100%; min-height: 0; }
+.rpt-box[data-depth="1"] { background: #e6eaf1; }
+.rpt-box[data-depth="2"] { background: #d3dae6; }
+.rpt-box.is-empty { border-style: dashed; background: rgba(255, 255, 255, 0.5); box-shadow: none; }
+.rpt-box-name { padding: 0 2px 3px; border-bottom: 1px solid rgba(11, 19, 36, 0.2); font-size: 0.8rem; font-weight: 600; }
+.rpt-box-items { display: flex; flex-direction: column; gap: 6px; }
+.rpt-box-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+
+/* The table as laid out, scaled to fit. */
+.rpt-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--rpt-line);
+  border-radius: 8px;
+  background:
+    linear-gradient(rgba(11, 19, 36, 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(11, 19, 36, 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    #f7f8fb;
+}
+.rpt-stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.rpt-stage > .rpt-box { position: absolute; }
+.rpt-flow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+
+/* ── Practice ── */
+.rpt-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .rpt-two { grid-template-columns: minmax(0, 1fr); } }
+.rpt-groups { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.rpt-group { display: flex; flex-direction: column; gap: 4px; }
+.rpt-group-pattern { display: flex; flex-wrap: wrap; gap: 4px; }
+.rpt-group .rpt-box { min-height: 0; padding-top: 8px; }
+
+/* ── History (viewer) ── */
+.rpt-history {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+  align-items: stretch;
+}
+.rpt-history-head { padding: 2px 6px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-align: center; text-transform: uppercase; }
+.rpt-history-head.is-a { color: var(--rpt-a); }
+.rpt-history-head.is-r { color: var(--rpt-r); }
+.rpt-history-name { display: flex; flex-direction: column; justify-content: center; padding-right: 6px; font-size: 0.82rem; }
+.rpt-history-name span { color: var(--rpt-dim); font-size: 0.7rem; white-space: nowrap; }
+.rpt-cell { display: flex; flex-wrap: wrap; align-content: center; gap: 2px; min-height: 44px; padding: 4px; border-radius: 6px; }
+.rpt-cell.is-a { background: var(--rpt-a-bg); }
+.rpt-cell.is-r { background: var(--rpt-r-bg); }
+.rpt-cell .rpt-token img { width: 30px; height: 30px; }
+
+/* ── One screen (viewer) ── */
+.rpt-screen { display: flex; flex-direction: column; gap: 10px; }
+.rpt-eyebrow { margin: 0; color: var(--rpt-dim); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.rpt-question, .rpt-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 1rem; }
+.rpt-quote { margin: 0; padding: 10px 14px; border-left: 3px solid var(--rpt-line); background: #fff; white-space: pre-wrap; }
