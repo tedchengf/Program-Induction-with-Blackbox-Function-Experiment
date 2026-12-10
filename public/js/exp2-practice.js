@@ -184,16 +184,19 @@ const PracticeSort = (() => {
     return rows;
   }
 
-  /** True if on every machine some outcome is shared by two or more groups. */
-  function everyMachineJoins(trueGroups, beh, machines) {
-    return machines.every((m) => ["a", "r"].some((state) =>
-      trueGroups.filter((g) => beh[g[0]][m] === state).length > 1));
-  }
+  /** True if on this machine some outcome is shared by two or more groups. */
+  const machineJoins = (trueGroups, beh, m) => ["a", "r"].some((state) =>
+    trueGroups.filter((g) => beh[g[0]][m] === state).length > 1);
+  const everyMachineJoins = (trueGroups, beh, machines) => machines.every((m) => machineJoins(trueGroups, beh, m));
+  /** False for a flat practice (Exp 2c): then the reveal leaves out how groups combine. */
+  const anyMachineJoins = (trueGroups, beh, machines) => machines.some((m) => machineJoins(trueGroups, beh, m));
 
   /**
    * The true groups, as boxes above the participant's own. Each says what its
    * elements did on each machine, and whether one of the participant's boxes
-   * holds exactly that group. Below them, how each machine combines the groups.
+   * holds exactly that group. Below them, how each machine combines the groups
+   * (left out when no machine combines any). A machine that never tested a group
+   * is left off that group's card.
    * Group boxes are .sort-box[data-group], so the set highlight compares them
    * with the participant's boxes and the history.
    */
@@ -205,24 +208,28 @@ const PracticeSort = (() => {
       const pattern = el("div", "reveal-pattern");
       machines.forEach((m) => {
         const state = beh[g[0]][m];
+        if (!state) return;
         pattern.append(el("span", `reveal-state is-${state}`, `${machineLabel(m)} ${state === "a" ? "active" : "idle"}`));
       });
       card.append(pattern, groupBox(g, i, look, "reveal-group"));
       if (foundFlags[i]) card.append(el("p", "reveal-found", "✓ You found this group"));
       row.append(card);
     });
-    const note = el("p", "reveal-note");
-    note.innerHTML = everyMachineJoins(trueGroups, beh, machines)
-      ? "On each machine, two different groups behaved as <strong>one larger group</strong>, "
-        + "and which groups joined up depended on the machine."
-      : "A machine can treat two different groups as <strong>one larger group</strong>, "
-        + "while another machine tells them apart.";
+    const combine = [];
+    if (anyMachineJoins(trueGroups, beh, machines)) {
+      const note = el("p", "reveal-note");
+      note.innerHTML = everyMachineJoins(trueGroups, beh, machines)
+        ? "On each machine, two different groups behaved as <strong>one larger group</strong>, "
+          + "and which groups joined up depended on the machine."
+        : "A machine can treat two different groups as <strong>one larger group</strong>, "
+          + "while another machine tells them apart.";
+      combine.push(el("p", "reveal-head reveal-head--combine", "How the machines combine them"),
+        combineRows(trueGroups, beh, machines, machineLabel, look), note);
+    }
     host.replaceChildren(
       el("p", "reveal-head", "The groups the team found"),
       row,
-      el("p", "reveal-head reveal-head--combine", "How the machines combine them"),
-      combineRows(trueGroups, beh, machines, machineLabel, look),
-      note,
+      ...combine,
       el("p", "reveal-mine", "Your boxes"),
     );
     host.hidden = false;
@@ -235,5 +242,5 @@ const PracticeSort = (() => {
     host.closest("#sort-table")?.classList.remove("is-revealing");
   }
 
-  return { behaviour, groups, targetPairs, score, found, placed, showReveal, hideReveal };
+  return { behaviour, groups, targetPairs, score, found, placed, showReveal, hideReveal, anyMachineJoins };
 })();

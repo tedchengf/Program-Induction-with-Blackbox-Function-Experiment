@@ -565,6 +565,34 @@ const SortTable = (() => {
       locked = Boolean(on);
       root.classList.toggle("is-locked", locked);
     },
+    /**
+     * Put boxes on the table from outside, replacing what is there (the practice's
+     * types, shown before the prediction practice): one list of element ids per box.
+     */
+    load(groups, { src, label }) {
+      topBoxes.length = 0;
+      groups.forEach((ids) => {
+        const box = makeBox({ x: GAP, y: GAP });
+        box.items = ids.map((id) => ({ id: nextId++, elem: String(id).toUpperCase(), src: src(id), label: label(id) }));
+        topBoxes.push(box);
+      });
+      render();
+      // In a row, wrapping at the table's edge (the open table's width: it may still be
+      // sliding open).
+      const room = Math.max(canvas.clientWidth, maxWidth() - HANDLE_W) - GAP;
+      let x = GAP, y = GAP, rowH = 0;
+      topBoxes.forEach((box) => {
+        const el = topEl(box);
+        const w = el?.offsetWidth ?? NEW_BOX.w, h = el?.offsetHeight ?? NEW_BOX.h;
+        if (x > GAP && x + w > room) { x = GAP; y += rowH + 2 * GAP; rowH = 0; }
+        box.x = x;
+        box.y = y;
+        x += w + 2 * GAP;
+        rowH = Math.max(rowH, h);
+      });
+      render();
+      record("load", { boxes: groups.map((ids) => ids.map((id) => String(id).toUpperCase())) });
+    },
     isOpen: () => !isClosed(),
     openWide: () => slideTo(maxWidth()),
     close: () => slideTo(HANDLE_W),

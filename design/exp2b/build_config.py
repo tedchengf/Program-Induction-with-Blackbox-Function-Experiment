@@ -55,11 +55,25 @@ two screens: it is gone if a machine is processed whole, coarsening removes it,
 and no prediction uses it.
 
 Outcomes: after each probe the machine's response is shown and added to the
-history. Each machine takes exactly the smallest learned category holding what
-it accepted: near its pair (so D and H stay idle), mid a whole group, far both
-groups. That makes the model's "unknown" a closed-world "idle". The cost is that
-probes now teach: D and H are balanced going into the probes, not during them,
-and the second symbol of a base on a machine is answered by the first.
+history, so each test machine needs a full truth (TRUTH): what it really takes.
+A truth must fit the hierarchy: the smallest learned category holding what the
+machine takes and the one holding what it leaves idle must not overlap, or the
+machine would cut across the hierarchy (checked in check_truths and again on the
+generated trials). That fixes them: near takes EFGH (its screens show EF active
+and AB idle, and every other completion crosses the hierarchy), mid takes EFGH,
+far takes everything. So D is idle on near and mid and active on far; H is
+active on all three. Near and mid share a truth and differ only in the evidence
+shown, which is the near/mid manipulation. The model's "unknown" on near is
+then answered by the outcome: near reached the whole group.
+
+(An earlier version gave each machine only the smallest category holding what
+it accepted, so near took EF alone and showed D and H idle. Near's idle row then
+held A B D H, three pairs whose smallest common category is everything, which
+cuts across EFGH. That is what TRUTH and check_truths now rule out.)
+
+The cost of showing outcomes is that probes teach: D and H are balanced going
+into the probes, not during them, and the second symbol of a base on a machine
+is answered by the first.
 
 There are no mirror twins (see build_config_mirrored.py for that version).
 Under generalized rejections, the paper's default, they added no types. Under
@@ -74,7 +88,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from jr_sim import Learner
+from jr_sim import Lattice, Learner
 from training_design import CROSSED, ELEMS
 
 BASES = "ABCDEFGH"
@@ -107,7 +121,28 @@ TESTS = [  # (machine, test type, observations, probes); order shuffled per subj
     ("far",  "far",  M("AE", ""),   TARGETS),
 ]
 CODE = {"ACC": "acc", "REJ": "rej", "?": "unk"}
-OUTCOME = {"acc": "a", "rej": "r", "unk": "r"}  # see "Outcomes" above
+# What each test machine really takes; outcomes after probes follow it. Each must
+# fit the hierarchy (see "Outcomes" above and check_truths).
+TRUTH = {"near": "EFGH", "mid": "EFGH", "far": "ABCDEFGH"}
+
+
+def outcome(name, base):
+    return "a" if base in TRUTH[name] else "r"
+
+
+def fits_hierarchy(active, idle):
+    """True if the smallest categories holding each side don't overlap."""
+    if not active or not idle:
+        return True
+    L = Lattice(BASES, HIERARCHY)
+    return not (L.close(active) & L.close(idle))
+
+
+def check_truths():
+    for name, _, seq, _ in TESTS:
+        truth = set(TRUTH[name])
+        assert all((s == "a") == (b in truth) for b, s in seq), f"{name}: its screens contradict its truth"
+        assert fits_hierarchy(truth, set(BASES) - truth), f"{name}: its truth cuts across the hierarchy"
 
 # ── Practice (workbench tour + a sorting task), before the main block ───────
 # Design B of training_design.py: two machines that cut across four flat groups,
@@ -184,6 +219,13 @@ def order_robustness(ref, negatives):
 
 def check_trials(trials):
     """Verify the generated trial list itself, not the design tables."""
+    # Every machine, with the outcomes revealed after its probes, must fit the hierarchy.
+    final = defaultdict(lambda: {"a": set(), "r": set()})
+    for t in trials:
+        for it in (t["items"] if t["type"] == "observation" else [t]):
+            final[t["machineSlot"]][it["state"]].add(it["elementRole"][1:])
+    bad = {m: s for m, s in final.items() if not fits_hierarchy(s["a"], s["r"])}
+    assert not bad, f"machines that cut across the hierarchy once outcomes are shown: {bad}"
     tally = defaultdict(lambda: [0, 0])
     for t in (t for t in trials if t["type"] == "observation"):
         assert 2 <= len(t["items"]) <= 4, t
@@ -266,6 +308,7 @@ def build():
     assert schedule_invariant(preds["generalized"], "generalized")
 
     assert HIERARCHY <= learned_types("generalized"), "training must teach the full hierarchy"
+    check_truths()
 
     # Zero-padded aliases sort in presentation order, so the ledger lists
     # machines in the order they first appear.
@@ -283,7 +326,7 @@ def build():
             for p in probes:
                 trials.append({"type": "probe", "machineSlot": alias[name], "segment": name, "round": rnd,
                                "elementRole": f"e{p}", "symbol": k, "testType": kind,
-                               "state": OUTCOME[preds["generalized"][(name, p)]],
+                               "state": outcome(name, p),
                                "model": preds["generalized"][(name, p)],
                                "modelLocalNeg": preds["local"][(name, p)]})
     tally = check_trials(trials)
@@ -297,7 +340,9 @@ def build():
                     "symbol at a time. Observation trials with 'items' show up to 4 results on one screen. Each test "
                     "machine ('segment') is probed right after its screens: round 1 one symbol of D and H, round 2 the "
                     "other; probes are shuffled within a round, and the test machines' order is shuffled per subject "
-                    "(shuffleTestMachines). 'state' is the outcome shown after the answer and added to the history. "
+                    "(shuffleTestMachines). 'state' is the outcome shown after the answer and added to the history; it "
+                    "follows each test machine's truth (near and mid take EFGH, far takes everything), which fits "
+                    "the hierarchy. "
                     "'model' = join/refine prediction (generalized rejections, the paper's default); 'modelLocalNeg' = "
                     "with rejections kept local.",
         "machines": {"groups": [list(range(1, 13))]},
@@ -350,9 +395,9 @@ def report(config, preds, tally):
         cells = "  ".join(f"{p}:{preds['generalized'][(name, p)]}"
                           + ("" if preds["generalized"][(name, p)] == preds["local"][(name, p)]
                              else f"/{preds['local'][(name, p)]}")
-                          + f" (shown: {'active' if OUTCOME[preds['generalized'][(name, p)]] == 'a' else 'idle'})"
+                          + f" (shown: {'active' if outcome(name, p) == 'a' else 'idle'})"
                           for p in probes)
-        print(f"  {kind:<4} [{roles_str(seq):<11}] {cells}")
+        print(f"  {kind:<4} [{roles_str(seq):<11}] truth {TRUTH[name]:<8} {cells}")
     print("  (x/y = generalized / local rejections, where they differ)")
     print(f"  same predictions under every test order and probe schedule: generalized "
           f"{schedule_invariant(preds['generalized'], 'generalized')}, local {schedule_invariant(preds['local'], 'local')}\n")

@@ -183,7 +183,7 @@ body {
   position: absolute;
   top: var(--trial-header-h);  /* the question banner stays in view above it */
   right: 0;
-  bottom: 0;
+  bottom: var(--trial-bottom-h);  /* and the answer area below it */
   z-index: 20;
   display: flex;
   width: var(--sort-width);
@@ -509,12 +509,16 @@ body.sort-active * {
 
 /* ── 4. Question banner ──────────────────────────────────── */
 
-/* A shared height, so the workbench can start where the banner ends. */
+/* Shared heights, so the workbench can sit between the two divider lines: below
+   the question banner and above the answer area (it never covers the answer).
+   The answer area keeps its original 18% (user, 2026-12-10: the thinner one was
+   too cramped; a smaller workbench is fine). */
 #experiment-container {
   --trial-header-h: max(96px, 12vh);
+  --trial-bottom-h: 18%;
 }
 #machine-panel {
-  grid-template-rows: var(--trial-header-h) minmax(0, 1fr) 18%;
+  grid-template-rows: var(--trial-header-h) minmax(0, 1fr) var(--trial-bottom-h);
 }
 #trial-header {
   padding: 6px 24px;
@@ -635,6 +639,10 @@ body.workbench-off #sort-table {
 /* Tour, sorting and reveal: no trial on screen, and a taller banner for the text. */
 body.exp2-interlude #trial-bottom {
   visibility: hidden;
+}
+/* No answer area then, so the workbench may run to the bottom. */
+body.exp2-interlude #sort-table {
+  bottom: 0;
 }
 body.exp2-interlude #experiment-container {
   --trial-header-h: max(118px, 15vh);
@@ -995,4 +1003,76 @@ body.exp2-interlude #experiment-container {
 #intro-content .rpt h3 {
   font-size: 0.78rem;
   color: inherit;
+}
+
+/* An element named in an instruction page: its symbol, then its letter. */
+.intro-elem-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* Same-behaviour attention check: the two elements side by side, no machine. */
+.pair-question {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  pointer-events: none;
+}
+.pair-cards {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.pair-card.element-slot-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.1);
+  pointer-events: auto;
+}
+.pair-card img {
+  width: 96px;
+  height: 96px;
+}
+.pair-card .element-slot-label {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.pair-and {
+  font-size: 1.1rem;
+  color: #475569;
+}
+.pair-caption {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+/* Yes / No: neutral, so they don't read as Active / Idle. */
+#binary-response-container.is-pair .binary-btn,
+.intro-binary-preview.is-pair .binary-btn {
+  background: #fff;
+  border-color: rgba(51, 65, 85, 0.4);
+  color: #334155;
+}
+#binary-response-container.is-pair .binary-btn:hover {
+  background: rgba(51, 65, 85, 0.06);
+  box-shadow: 0 4px 14px rgba(51, 65, 85, 0.1);
+}
+#binary-response-container.is-pair .binary-btn.selected {
+  background: #334155;
+  border-color: #334155;
+  color: #fff;
+  box-shadow: 0 0 0 4px rgba(51, 65, 85, 0.16);
 }

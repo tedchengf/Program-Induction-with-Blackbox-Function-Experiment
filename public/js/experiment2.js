@@ -1140,9 +1140,53 @@ const TrialRunner = (() => {
     });
   });
 
+  // The answer buttons read Active / Idle, or Yes / No for a same-behaviour check.
+  binaryBtns.forEach((b) => { b.dataset.label = b.textContent; });
+  function setBinaryKind(pair) {
+    binaryContainer.classList.toggle("is-pair", pair);
+    binaryBtns.forEach((b) => {
+      b.textContent = pair ? (b.dataset.value === "accept" ? "Yes" : "No") : b.dataset.label;
+    });
+  }
+
+  /** A same-behaviour check: the two elements side by side, no machine. */
+  function renderPairPhase(trial) {
+    const q = trial.question;
+    const wrap = document.createElement("div");
+    wrap.className = "pair-question";
+    const cards = document.createElement("div");
+    cards.className = "pair-cards";
+    [q.elem, q.elem2].forEach((id, i) => {
+      if (i) cards.append(Object.assign(document.createElement("span"), { className: "pair-and", textContent: "and" }));
+      const card = document.createElement("div");
+      card.className = "pair-card element-slot-row";
+      card.dataset.elemId = String(id).toUpperCase();
+      const img = Object.assign(document.createElement("img"), { src: elementSrc(id), alt: id, draggable: false });
+      const label = Object.assign(document.createElement("span"), {
+        className: "element-slot-label", textContent: Experiment.getDisplayLabel(id),
+      });
+      card.append(img, label);
+      cards.append(card);
+    });
+    const caption = Object.assign(document.createElement("p"), {
+      className: "pair-caption", textContent: "Have these two elements behaved the same way on every machine so far?",
+    });
+    wrap.append(cards, caption);
+    document.getElementById("machine-canvas")?.append(wrap);
+    showBinary();
+    setBinaryKind(true);
+    if (trial._lockedAnswer) {
+      binaryBtns.forEach((b) => { if (b.dataset.value !== trial._lockedAnswer) b.disabled = true; });
+    }
+    nextBtn.textContent = "Continue";
+    nextBtn.disabled = true;
+  }
+
   function renderQuestionPhase(trial) {
     questionPhase = "question";
     const q = trial.question;
+    if (trial._checkKind === "same") { renderPairPhase(trial); return; }
+    setBinaryKind(false);
 
     const rowIdx = 0;
     // Show both machines in their inactive (blue) state — the default before any outcome.
@@ -1220,7 +1264,9 @@ const TrialRunner = (() => {
 
     if (trialType === "attention_check") {
       const correctState = (trial.specs ?? [])[0]?.states?.[0] ?? "a";
-      const passed = currentResponse === (correctState === "a" ? "accept" : "reject");
+      // A same-behaviour check carries its answer (Yes = "accept", No = "reject").
+      const expected = trial._answer ?? (correctState === "a" ? "accept" : "reject");
+      const passed = currentResponse === expected;
       responseEntry.attentionPassed = passed;
 
       if (!passed) {
@@ -1228,10 +1274,18 @@ const TrialRunner = (() => {
         onTrialComplete?.(responseEntry);
 
         if (trial._isTutorial) {
+          // Said from the limit in force (Exp 1's fixed "at most two" didn't match its own
+          // limit of 1, where the second wrong answer ends the session).
+          const n = attentionFailLimit;
+          const rule = !Number.isFinite(n)
+            ? "In the real experiment, a wrong answer means looking it up in the History and trying again."
+            : n === 0 ? "In the real experiment, a wrong answer ends the session early."
+            : `In the real experiment, a wrong answer gets a warning and a retry. The `
+              + `${["first", "second", "third", "fourth", "fifth"][n] ?? `${n + 1}th`} wrong answer, counting `
+              + "retries and every attention check, ends the session early.";
           window.alert(
-            "Incorrect attention check — this is what a failure looks like.\n\n" +
-            "In the real experiment you can fail at most two attention checks before the experiment ends.\n\n" +
-            "(The tutorial does not count towards this limit.)"
+            "Incorrect attention check — this is what a failure looks like.\n\n" + rule + "\n\n" +
+            "(The practice does not count towards this limit.)"
           );
           if (currentIndex >= queue.length - 1) { onAllDone?.(); return; }
           currentIndex++;
@@ -1253,25 +1307,48 @@ const TrialRunner = (() => {
           return;
         }
 
-        // First failure: warn and force a retry (do not reveal the correct answer).
-        window.alert(
-          "Attention check incorrect. Please try again.\n\n(If you miss more than one attention check, the experiment will end.)"
-        );
+        // Warn and force a retry (do not reveal the correct answer). With no limit
+        // (Exp 2c pilot: attentionFailLimit Infinity) the warning doesn't threaten one.
+        window.alert(Number.isFinite(attentionFailLimit)
+          ? "Attention check incorrect. Look it up in the History on the left and try again.\n\n"
+            + (attentionFailLimit - attentionFailCount === 0
+              ? "(One more wrong answer will end the experiment.)"
+              : `(If you miss more than ${attentionFailLimit === 1 ? "one attention check" : `${attentionFailLimit} attention checks`}, the experiment will end.)`)
+          : "That's not what this machine did with this element. Look it up in the History on the left and try again.");
         currentResponse = null;
         resetBinary();
         nextBtn.disabled = true;
         return;
       }
 
-      // Passed: log and move on immediately (no answer reveal for attention checks).
+      // Passed: say so (user, 2026-12-10), on a result screen like a prediction's.
+      // An outcome check shows the machine's result again (already in the History,
+      // which skips duplicates); a pair check keeps its two elements.
       responses.push(responseEntry);
-      onTrialComplete?.(responseEntry);
-      if (currentIndex >= queue.length - 1) {
-        if (typeof onAllDone === "function") onAllDone();
-        return;
+      questionPhase = "result";
+      hideAllInputs();
+      if (trialBottomEl) trialBottomEl.classList.add("no-divider");
+      if (trial._checkKind === "same") {
+        const caption = document.querySelector("#machine-canvas .pair-question .pair-caption");
+        caption?.replaceChildren(Object.assign(document.createElement("span"), {
+          className: "caption-status caption-status--good",
+          textContent: `Correct! They ${expected === "accept" ? "have" : "haven't"} behaved the same way on every machine.`,
+        }));
+      } else {
+        Experiment.clearCanvas();
+        let firstRow = 0;
+        (trial.specs ?? []).forEach((spec, idx) => {
+          const range = Experiment.renderTrial(spec);
+          if (idx === 0 && range?.firstRow != null) firstRow = range.firstRow;
+        });
+        const base = trial.specs?.[0]?.caption;
+        if (Array.isArray(base)) {
+          MachineCanvas.setRowCaption(firstRow, [...base, { type: "status", tone: "good", text: "Correct!" }]);
+        }
       }
-      currentIndex++;
-      renderCurrentTrial();
+      onTrialComplete?.(responseEntry);
+      nextBtn.textContent = currentIndex >= queue.length - 1 ? "Finish" : "Next Trial";
+      nextBtn.disabled = false;
       return;
     }
 
@@ -1337,6 +1414,7 @@ const TrialRunner = (() => {
 
     if (trial.wipeTable) Experiment.wipeLeftTable();
     Experiment.clearCanvas();
+    document.querySelectorAll("#machine-canvas .pair-question").forEach((el) => el.remove());
     updateHeader(trial, currentIndex);
 
     if (trial.type === "question") {
@@ -1560,7 +1638,9 @@ function _endHover() {
 
   function findElemTarget(e) {
     return e.target.closest(".machine-element-layer[data-elem-id]")
-        || e.target.closest(".caption-elem-chip[data-elem-id]");
+        || e.target.closest(".caption-elem-chip[data-elem-id]")
+        // the two elements of a same-behaviour check (user, 2026-12-10)
+        || e.target.closest(".pair-card[data-elem-id]");
   }
 
   function findGridTarget(e) {
@@ -1864,7 +1944,31 @@ const TrialGenerators = (() => {
     };
   }
 
-  return { observation, observationGroup, prediction, probe, attentionCheck };
+  /**
+   * Exp 2c's second kind of attention check: have two elements behaved the same way
+   * on every machine so far? No machine; answered Yes ("accept") or No ("reject").
+   */
+  function sameCheck(elemA, elemB, same, opts = {}) {
+    return {
+      _trialType: "attention_check",
+      _checkKind: "same",
+      _answer: same ? "accept" : "reject",
+      _lockedAnswer: opts.lockedAnswer ?? null,
+      _isTutorial:  opts.isTutorial  ?? false,
+      type: "question",
+      title: opts.title ?? "Attention Check",
+      preamble: opts.preamble ?? "Have these two elements behaved the same way on every machine so far?",
+      question: {
+        machine: null,
+        elem: elemA,
+        elem2: elemB,
+        caption: [t("Have "), e(elemA), t(" and "), e(elemB), t(" behaved the same way on every machine so far?")],
+      },
+      specs: [],
+    };
+  }
+
+  return { observation, observationGroup, prediction, probe, attentionCheck, sameCheck };
 })();
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2386,7 +2490,7 @@ const BlockConfig = (() => {
   /** Machine aliases referenced within a block, e.g. ["m1", "m2", "m3"] (sorted, deduped). */
   function collectMachineAliases(blockDef) {
     const set = new Set();
-    blockDef.trials.forEach((t) => set.add(t.machineSlot));
+    blockDef.trials.forEach((t) => { if (t.machineSlot != null) set.add(t.machineSlot); });
     return [...set].sort();
   }
 
@@ -2396,6 +2500,7 @@ const BlockConfig = (() => {
     config.blocks.forEach((b) => b.trials.forEach((t) => {
       if (t.elementRole != null) set.add(t.elementRole);
       (t.items ?? []).forEach((it) => set.add(it.elementRole));
+      (t.elementRoles ?? []).forEach((role) => set.add(role));
     }));
     return [...set].sort();
   }
@@ -2407,6 +2512,21 @@ const BlockConfig = (() => {
     const { groups } = config.machines;
     const rnd = config.randomization;
     const numBlocks = config.blocks.length;
+
+    // machines.drawPerBlock (Exp 2c): one shuffled pool of every machine; each block
+    // takes the next ones it needs, so no machine appears in two blocks.
+    if (config.machines.drawPerBlock) {
+      const pool = shuffle(groups.flat());
+      let next = 0;
+      return config.blocks.map((blockDef, blockIdx) => {
+        const aliases = collectMachineAliases(blockDef);
+        if (next + aliases.length > pool.length) {
+          throw new Error(`Block ${blockIdx + 1} needs ${aliases.length} machines; only ${pool.length - next} are left`);
+        }
+        const mine = pool.slice(next, next += aliases.length);
+        return Object.fromEntries(aliases.map((alias, i) => [alias, mine[i]]));
+      });
+    }
 
     const groupIndexForBlock = rnd.randomizeGroupSelection
       ? shuffle(groups.map((_, i) => i)).slice(0, numBlocks)
@@ -2495,6 +2615,27 @@ const BlockConfig = (() => {
     };
 
     return blockDef.trials.map((t) => {
+      // Have two elements behaved the same way on every machine so far? (no machine)
+      if (t.type === "sameCheck") {
+        const [a, b] = t.elementRoles.map((role) => lookupElem(role));
+        counters["Attention Check"] = (counters["Attention Check"] ?? 0) + 1;
+        const trial = TrialGenerators.sameCheck(a, b, Boolean(t.same), {
+          title: `Attention Check ${counters["Attention Check"]}`,
+          preamble: t.preamble,
+          lockedAnswer: t.lockedAnswer,
+          isTutorial: t.isTutorial,
+        });
+        trial._meta = {
+          role: t.elementRoles.join(","),
+          elemId: a,
+          elemId2: b,
+          checkKind: "same",
+          correctAnswer: t.same ? "same" : "different",
+          critical: false,
+          ...(t.segment != null && { segment: t.segment }),
+        };
+        return trial;
+      }
       const machineId = aliasToMachineId[t.machineSlot];
       if (machineId == null) throw new Error(`Unknown machine alias "${t.machineSlot}"`);
 
@@ -2546,6 +2687,7 @@ const BlockConfig = (() => {
       if (t.testType != null)      trial._meta.testType      = t.testType;
       if (t.model != null)         trial._meta.model         = t.model;
       if (t.modelLocalNeg != null) trial._meta.modelLocalNeg = t.modelLocalNeg;
+      if (t.modelLargerGivesWay != null) trial._meta.modelLargerGivesWay = t.modelLargerGivesWay;
       if (t.round != null)         trial._meta.round         = t.round;
       if (t.segment != null)       trial._meta.segment       = t.segment;
       return trial;
@@ -2661,8 +2803,21 @@ const BlockConfig = (() => {
     const sessionSymbols = k > 1
       ? Object.fromEntries(roles.map((role) => [role, shuffle([1, 2, 3, 4]).slice(0, k)]))
       : null;
+    // elements.randomSymbol (Exp 2c): one element per family, each with its own random
+    // symbol, so no two elements look alike and labels don't share a digit.
+    const ownSymbol = Boolean(config.elements.randomSymbol) && k === 1;
+    // Each block's map holds only the roles that block uses (Exp 2c: the blocks have
+    // different elements; the runner and the labels go by what a block shows).
+    const ownRoles = (blockDef, map) => {
+      const used = new Set(collectElementRoles({ blocks: [blockDef] }));
+      return Object.fromEntries(Object.entries(map).filter(([role]) => used.has(role)));
+    };
     const roleToElementIdPerBlock = config.blocks.map((blockDef) => {
-      const rolesToMajorClasses = sessionMapping ?? resolveRolesToMajorClasses(config);
+      const rolesToMajorClasses = ownRoles(blockDef, sessionMapping ?? resolveRolesToMajorClasses(config));
+      if (ownSymbol) {
+        return Object.fromEntries(Object.entries(rolesToMajorClasses).map(([role, cls]) =>
+          [role, `${cls}${1 + Math.floor(Math.random() * 4)}`]));
+      }
       if (!sessionSymbols) return applyVariant(rolesToMajorClasses, getVariantForBlock(rnd, blockDef));
       const map = {};
       Object.entries(rolesToMajorClasses).forEach(([role, cls]) => {
@@ -2684,7 +2839,28 @@ const BlockConfig = (() => {
     );
     const tutorial = resolveTutorial(config);
     const used = new Set(aliasMapsPerBlock.flatMap((aliasMap) => Object.values(aliasMap)));
-    const practice = resolvePractice(config, used);
+    const usedElems = new Set(roleToElementIdPerBlock.flatMap((map) => Object.values(map)).map((id) => String(id).toUpperCase()));
+    const practice = resolvePractice(config, used, usedElems);
+
+    // elements.labels = "letters" (Exp 2c): each element is shown with a letter, not its
+    // id. Letters are drawn per session and say nothing about the symbol's family; the
+    // blocks never share a letter (while there are enough), the practice uses the
+    // leftovers first. No I or O (they read as 1 and 0).
+    let labelsPerBlock = null;
+    if (config.elements.labels === "letters") {
+      const LETTERS = [..."ABCDEFGHJKLMNPQRSTUVWXYZ"];
+      const pool = shuffle(LETTERS);
+      labelsPerBlock = roleToElementIdPerBlock.map((map) => {
+        const ids = [...new Set(Object.values(map).map((id) => String(id).toUpperCase()))];
+        if (pool.length < ids.length) pool.push(...shuffle(LETTERS.filter((l) => !pool.includes(l))));
+        return Object.fromEntries(ids.map((id) => [id, pool.shift()]));
+      });
+      if (practice) {
+        const ids = Object.values(practice.roleToElem).map((id) => String(id).toUpperCase());
+        const order = [...pool, ...shuffle(LETTERS.filter((l) => !pool.includes(l)))];
+        practice.labels = Object.fromEntries(ids.map((id, i) => [id, order[i]]));
+      }
+    }
 
     const debug = config.debug ?? {};
     const blockConditions = config.blocks.map(b => b.condition ?? null);
@@ -2692,7 +2868,7 @@ const BlockConfig = (() => {
     const blockMachineRoles = config.blocks.map(b => b.machineRoles ?? null);
     return {
       blocks, machineNamesPerBlock, roleToElementIdPerBlock, tutorial, practice, debug, blockConditions,
-      blockPhases, blockMachineRoles, testOrderPerBlock, randomization: rnd,
+      blockPhases, blockMachineRoles, testOrderPerBlock, labelsPerBlock, randomization: rnd,
     };
   }
 
@@ -2702,10 +2878,11 @@ const BlockConfig = (() => {
    *   - machines: random, from config.machines.groups minus those the blocks use
    *   - elements: one random symbol from each of practice.majorClasses, shuffled
    *     across roles, so name order (the palette sorts by name) can't give the
-   *     groups away
+   *     groups away. A symbol a block uses is never picked (Exp 2c: the practice
+   *     shares families with the blocks), and families the blocks don't use come first.
    * @returns {{ trials, machines, roleToElem, groups: string[][], machineRoles, aliasToMachineId } | null}
    */
-  function resolvePractice(config, usedMachineIds) {
+  function resolvePractice(config, usedMachineIds, usedElems = new Set()) {
     const p = config.practice;
     if (!p) return null;
     const aliases = collectMachineAliases(p);
@@ -2715,16 +2892,24 @@ const BlockConfig = (() => {
     }
     const aliasToMachineId = Object.fromEntries(aliases.map((alias, i) => [alias, free[i]]));
 
-    const roles = [...new Set(p.trials.flatMap((t) => (t.items ?? [t]).map((it) => it.elementRole)))].sort();
+    const roles = [...new Set(p.trials.flatMap((t) => t.elementRoles ?? (t.items ?? [t]).map((it) => it.elementRole)))].sort();
     if (roles.length > p.majorClasses.length) {
       throw new Error(`Practice uses ${roles.length} elements but has only ${p.majorClasses.length} families`);
     }
-    const families = shuffle(p.majorClasses);
+    const freeSymbols = (f) => [1, 2, 3, 4].filter((v) => !usedElems.has(`${f}${v}`.toUpperCase()));
+    const inBlocks = (f) => freeSymbols(f).length < 4;
+    const families = [...shuffle(p.majorClasses.filter((f) => !inBlocks(f))),
+      ...shuffle(p.majorClasses.filter((f) => inBlocks(f) && freeSymbols(f).length))];
+    if (families.length < roles.length) {
+      throw new Error(`Practice uses ${roles.length} elements but only ${families.length} families have a symbol left`);
+    }
     const roleToElem = Object.fromEntries(
-      roles.map((role, i) => [role, `${families[i]}${1 + Math.floor(Math.random() * 4)}`]));
+      roles.map((role, i) => [role, `${families[i]}${shuffle(freeSymbols(families[i]))[0]}`]));
 
     return {
       trials: buildBlockTrials(p, aliasToMachineId, roleToElem),
+      // practice.sortTask false (Exp 2c, for now): no sort-and-reveal after the tour.
+      sortTask: p.sortTask !== false,
       machines: aliases.map((alias) => `m${aliasToMachineId[alias]}`),
       roleToElem,
       groups: (p.groups ?? []).map((g) => g.map((role) => roleToElem[role])),

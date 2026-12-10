@@ -11,7 +11,7 @@
   const sourceEl = document.getElementById("source");
   const fileInput = document.getElementById("file");
   const SESSION_KEY = "exp2:lastSession";
-  const STEPS = new Set(["observation", "probe", "practice_sort"]);
+  const STEPS = new Set(["observation", "probe", "prediction", "attention_check", "practice_sort"]);
 
   let session = null, steps = [], step = 0, mode = "role", phaseFilter = "all";
   let panels = null;
@@ -94,7 +94,7 @@
 
   function label(e, i) {
     const where = e._block?.phase === "practice" ? "practice " : "";
-    const what = e.trialType === "practice_sort" ? "sort" : e.trialType === "probe" ? "prediction" : "observation";
+    const what = { practice_sort: "sort", probe: "prediction", prediction: "practice prediction", attention_check: "attention check" }[e.trialType] ?? "observation";
     return `${i + 1}. ${where}${what}${e.machine ? ` · ${SessionReport.machineLabel(e.machine)}` : ""}`;
   }
 

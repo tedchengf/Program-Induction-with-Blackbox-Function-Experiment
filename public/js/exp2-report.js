@@ -5,9 +5,12 @@
  * session object and img/: no engine globals.
  *
  * Session (format "bbfl-exp2-session", version 1):
- *   practice  { machines, roleToElem, groups, machineRoles } | null
- *   blocks    [{ position, condition, machines, machineRoles, testOrder, roleToElem }]
- *   log       every logged entry: observation / probe trials, practice_sort, reflection.
+ *   practice  { machines, roleToElem, labels?, groups, machineRoles } | null
+ *   blocks    [{ position, condition, machines, machineRoles, testOrder, roleToElem,
+ *               labels?, workbenchAtEnd? }]   labels: element id -> the letter shown
+ *               (Exp 2c); workbenchAtEnd: the Workbench when that block ended
+ *   log       every logged entry: observation / probe trials, practice_sort, reflection
+ *             (one per part in Exp 2c, with _block and part).
  *             Trials carry sortTable, the Workbench right after that screen.
  *   workbench { final, events }
  *
@@ -46,10 +49,16 @@ const SessionReport = (() => {
 
   /**
    * How tokens are labelled. "role": the design's names (main: base + symbol,
-   * A1 A2 B1 ...; practice: a-i). "shown": the element id the participant saw.
+   * A1 A2 B1 ...; practice: a-i). "shown": the label the participant saw (a letter
+   * in Exp 2c, else the element id).
    */
   function lookFor(session, mode = "role") {
     const role = {};
+    const shown = {};
+    [session.practice, ...(session.blocks ?? [])].forEach((scope) => Object.entries(scope?.labels ?? {}).forEach(([id, label]) => {
+      shown[String(id).toUpperCase()] = label;
+    }));
+    const seen = (id) => shown[String(id).toUpperCase()] ?? String(id);
     (session.blocks ?? []).forEach((b) => Object.entries(b.roleToElem ?? {}).forEach(([key, id]) => {
       const m = /^e(.+)#(\d+)$/.exec(key);
       if (m) role[String(id).toUpperCase()] = `${m[1]}${m[2]}`;
@@ -61,8 +70,8 @@ const SessionReport = (() => {
     return {
       mode,
       role: (id) => role[String(id).toUpperCase()] ?? String(id),
-      label: (id) => (mode === "role" ? role[String(id).toUpperCase()] ?? String(id) : String(id)),
-      title: (id) => `${id} (shown) · ${role[String(id).toUpperCase()] ?? "?"} (design)`,
+      label: (id) => (mode === "role" ? role[String(id).toUpperCase()] ?? String(id) : seen(id)),
+      title: (id) => `${seen(id)} (shown${seen(id) !== String(id) ? `, ${id}` : ""}) · ${role[String(id).toUpperCase()] ?? "?"} (design)`,
     };
   }
 
@@ -154,11 +163,11 @@ const SessionReport = (() => {
   const blockOf = (session, entry) => (entry?._block?.phase === "practice" ? session.practice
     : session.blocks?.find((b) => b.position === entry?._block?.position) ?? session.blocks?.[0]);
 
-  /** Every result shown up to and including entries[upTo] in that entry's phase. */
+  /** Every result shown up to and including entries[upTo] in that entry's block (the practice is position 0). */
   function historyAt(entries, upTo) {
-    const phase = entries[upTo]?._block?.phase;
+    const position = entries[upTo]?._block?.position;
     const rows = new Map();
-    entries.slice(0, upTo + 1).filter((e) => e._block?.phase === phase).forEach((e, i, arr) => {
+    entries.slice(0, upTo + 1).filter((e) => e._block?.position === position).forEach((e, i, arr) => {
       const current = i === arr.length - 1;
       (e.specs ?? []).forEach((s) => {
         const m = s.machines?.[0], state = s.states?.[0], id = s.elems?.[0];
@@ -197,12 +206,18 @@ const SessionReport = (() => {
     const probes = probesOf(session);
     const correct = probes.filter((e) => e.predictionCorrect).length;
     const practice = session.log?.find((e) => e.trialType === "practice_sort");
-    const block = session.blocks?.[0];
+    // The practice's checks (one only lets the wrong answer be picked) aren't counted.
+    const attention = (session.log ?? []).filter((e) => e.trialType === "attention_check" && e._block?.phase !== "practice");
+    const blocks = session.blocks ?? [];
     return chips([
       ["Saved", new Date(session.savedAt).toLocaleString()],
       session.startedAt && ["Duration", `${Math.round((Date.parse(session.savedAt) - Date.parse(session.startedAt)) / 60000)} min`],
-      block?.testOrder?.length && ["Test order", block.testOrder.join(" → ")],
+      blocks.length > 1 && ["Block order", blocks.map((b) => b.condition ?? b.position).join(" → ")],
+      ...blocks.filter((b) => b.testOrder?.length > 1).map((b) =>
+        [blocks.length > 1 ? `Test order, ${b.condition ?? `part ${b.position}`}` : "Test order", b.testOrder.join(" → ")]),
       probes.length && ["Predictions correct", `${correct} / ${probes.length}`],
+      attention.length && ["Attention checks", `${attention.filter((e) => e.attentionPassed).length} answered · `
+        + `${attention.filter((e) => !e.attentionPassed).length} wrong`],
       practice && ["Practice score", `${practice.score} · ${practice.exactGroups}/${practice.groups.length} groups`],
       ["Workbench actions", String((session.workbench?.events ?? []).length)],
     ]);
@@ -219,7 +234,8 @@ const SessionReport = (() => {
     const groups = h("div", { class: "rpt-groups" }, e.groups.map((g, i) => h("div", { class: "rpt-group" },
       h("div", { class: "rpt-group-pattern" }, machines.map((m) => {
         const st = beh[g[0]]?.[m];
-        return pill(`${machineLabel(m)} ${st === "a" ? "active" : "idle"}`, st === "a" ? "a1" : "r1");
+        // A machine that never tested this group (flat practice) is left off.
+        return st ? pill(`${machineLabel(m)} ${st === "a" ? "active" : "idle"}`, st === "a" ? "a1" : "r1") : null;
       })),
       box({ name: "", items: g }, look),
       e.found[i] ? h("span", { class: "rpt-yes rpt-small", text: "✓ found" }) : h("span", { class: "rpt-no rpt-small", text: "✗ not found" }))));
@@ -244,34 +260,40 @@ const SessionReport = (() => {
     const cells = new Map();
     probes.forEach((e) => {
       const key = `${e._meta?.testType}|${base(e)}`;
-      if (!cells.has(key)) cells.set(key, { test: e._meta?.testType, base: base(e), model: e._meta?.model, local: e._meta?.modelLocalNeg, all: [], first: [] });
+      if (!cells.has(key)) cells.set(key, { test: e._meta?.testType, base: base(e), model: e._meta?.model, local: e._meta?.modelLocalNeg, larger: e._meta?.modelLargerGivesWay, all: [], first: [] });
       const c = cells.get(key);
       const v = CODE[e.response];
       if (v == null) return;
       c.all.push(v);
       if (e._meta?.round === 1) c.first.push(v);
     });
-    const order = ["near", "mid", "far"];
+    const order = ["near", "mid", "far", "overlap"];
     const summaryRows = [...cells.values()].sort((a, b) => order.indexOf(a.test) - order.indexOf(b.test) || a.base.localeCompare(b.base));
     const modelPill = (v) => (v ? pill(MODEL[v]?.text ?? v, MODEL[v]?.kind) : null);
+    // Rounds only exist when a base is asked about more than once on a machine.
+    const rounds = probes.some((e) => (e._meta?.round ?? 1) > 1);
+    // A third model column only when the config carries it (Exp 2c overlap block).
+    const larger = probes.some((e) => e._meta?.modelLargerGivesWay != null);
+    const note = "Responses coded +2 (definitely active) to −2 (definitely idle)."
+      + (rounds ? " Round 1 is the first symbol of each base on a machine, before either base's outcome on that machine was shown." : "");
     return section("Predictions",
-      h("p", { class: "rpt-note", text: "Responses coded +2 (definitely active) to −2 (definitely idle). Round 1 is the first "
-        + "symbol of each base on a machine, before either base's outcome on that machine was shown." }),
+      h("p", { class: "rpt-note", text: note }),
       table([
         { label: "Test", value: (r) => r.test },
-        { label: "Base", value: (r) => r.base },
+        { label: "Element", value: (r) => r.base },
         { label: "Model", value: (r) => modelPill(r.model) },
         { label: "Model, local rej.", value: (r) => modelPill(r.local) },
+        ...(larger ? [{ label: "Model, larger group gives way", value: (r) => modelPill(r.larger) }] : []),
         { label: "n", value: (r) => String(r.all.length), num: true },
         { label: "Mean", value: (r) => signed(mean(r.all)), num: true },
-        { label: "Round 1", value: (r) => signed(mean(r.first)), num: true },
+        ...(rounds ? [{ label: "Round 1", value: (r) => signed(mean(r.first)), num: true }] : []),
       ], summaryRows),
       h("p", { class: "rpt-sub", text: "Every prediction, in the order asked" }),
       table([
         { label: "#", value: (e) => String(probes.indexOf(e) + 1), num: true },
         { label: "Machine", value: (e) => h("span", {}, h("strong", { text: machineLabel(e.machine) }), " ", h("span", { class: "rpt-dim", text: rolesOf(blockOf(session, e))[e.machine] ?? "" })) },
         { label: "Test", value: (e) => e._meta?.testType },
-        { label: "Round", value: (e) => String(e._meta?.round ?? ""), num: true },
+        ...(rounds ? [{ label: "Round", value: (e) => String(e._meta?.round ?? ""), num: true }] : []),
         { label: "Element", value: (e) => token(e.elem ?? e._meta?.elemId, look) },
         { label: "Response", value: (e) => (SCALE[e.response] ? pill(SCALE[e.response].text, SCALE[e.response].kind) : String(e.response ?? "")) },
         { label: "Model", value: (e) => modelPill(e._meta?.model) },
@@ -282,26 +304,47 @@ const SessionReport = (() => {
       ], probes));
   }
 
+  const quote = (r) => h("blockquote", { class: "rpt-quote", text: r.text || "(left blank)" });
+
   function reflectionSection(session) {
     const r = session.log?.find((e) => e.trialType === "reflection");
-    return r ? section("Reflection", h("blockquote", { class: "rpt-quote", text: r.text || "(left blank)" })) : null;
+    return r ? section("Reflection", quote(r)) : null;
+  }
+
+  /**
+   * Separate parts (Exp 2c: each block has its own elements, a fresh Workbench and
+   * its own feedback question): the Workbench at the end of each part, then its answer.
+   */
+  function partSections(session, look) {
+    return session.blocks.map((b) => {
+      const r = session.log?.find((e) => e.trialType === "reflection" && e._block?.position === b.position);
+      return section(`Part ${b.position} · ${b.condition ?? ""}`,
+        h("p", { class: "rpt-sub", text: "Workbench at the end of the part" }),
+        arrangement(b.workbenchAtEnd, look),
+        h("p", { class: "rpt-sub", text: "Their answer to the feedback question" }),
+        r ? quote(r) : h("p", { class: "rpt-empty", text: "No answer recorded." }));
+    });
   }
 
   /** The end screen and the viewer's top: overview, practice, predictions, final Workbench. */
   function summary(session, look = lookFor(session)) {
+    const parts = (session.blocks ?? []).length > 1
+      && session.log?.filter((e) => e.trialType === "reflection").length > 1;
     return h("div", { class: "rpt" },
       overview(session),
       practiceSection(session, look),
       predictionSection(session, look),
-      section("Final Workbench", arrangement(session.workbench?.final, look)),
-      reflectionSection(session));
+      parts ? partSections(session, look) : [
+        section("Final Workbench", arrangement(session.workbench?.final, look)),
+        reflectionSection(session)]);
   }
 
   /* ── For the viewer: one screen, and the Workbench action log ────────────── */
 
   function screenCard(session, entry, look) {
     if (!entry) return h("p", { class: "rpt-empty", text: "No screen." });
-    const where = entry._block?.phase === "practice" ? "Practice" : `Block ${entry._block?.position ?? ""}`;
+    const where = entry._block?.phase === "practice" ? "Practice"
+      : `Block ${entry._block?.position ?? ""}${(session.blocks ?? []).length > 1 && entry._block?.condition ? ` (${entry._block.condition})` : ""}`;
     if (entry.trialType === "practice_sort") {
       return h("div", { class: "rpt-screen" },
         h("p", { class: "rpt-eyebrow", text: `${where} · sorting task` }),
@@ -309,8 +352,31 @@ const SessionReport = (() => {
     }
     const m = machineLabel(entry.machine);
     const roles = rolesOf(blockOf(session, entry))[entry.machine];
-    const head = h("p", { class: "rpt-eyebrow", text: `${where} · ${entry.trialType === "probe" ? "prediction" : "observation"} · ${m}${roles ? `  (${roles})` : ""}` });
-    if (entry.trialType === "probe") {
+    const kind = { probe: "prediction", prediction: "practice prediction", attention_check: "attention check" }[entry.trialType] ?? "observation";
+    const head = h("p", { class: "rpt-eyebrow", text: `${where} · ${kind} · ${m}${roles ? `  (${roles})` : ""}` });
+    if (entry.trialType === "attention_check" && entry._meta?.checkKind === "same") {
+      const answer = { accept: "Yes", reject: "No" }[entry.response] ?? "—";
+      return h("div", { class: "rpt-screen" },
+        h("p", { class: "rpt-eyebrow", text: `${where} · attention check (same behaviour)` }),
+        h("p", { class: "rpt-question" }, "Have ", token(entry._meta.elemId, look), " and ", token(entry._meta.elemId2, look),
+          " behaved the same way on every machine so far?"),
+        chips([
+          ["Answer", answer],
+          ["Correct answer", entry._meta.correctAnswer === "same" ? "Yes" : "No"],
+          ["Correct", mark(entry.attentionPassed)],
+        ]));
+    }
+    if (entry.trialType === "attention_check") {
+      const s = entry.specs?.[0]?.states?.[0];
+      return h("div", { class: "rpt-screen" }, head,
+        h("p", { class: "rpt-question" }, `Did ${m} activate or stay idle with `, token(entry.elem ?? entry._meta?.elemId, look), "?"),
+        chips([
+          ["Answer", String(entry.response ?? "—")],
+          ["Shown before", s ? pill(s === "a" ? "active" : "idle", s === "a" ? "a1" : "r1") : "—"],
+          ["Correct", mark(entry.attentionPassed)],
+        ]));
+    }
+    if (entry.trialType === "probe" || entry.trialType === "prediction") {
       const s = entry.specs?.[0]?.states?.[0];
       return h("div", { class: "rpt-screen" }, head,
         h("p", { class: "rpt-question" }, `Will ${m} activate with `, token(entry.elem ?? entry._meta?.elemId, look), "?"),
