@@ -1,53 +1,76 @@
-"""Exp 2c plan: a streamlined hierarchy block and an overlap ("and") block in one
-session, after a flat practice. This script encodes the plan and checks it with
-the join/refine learner (design/exp2b/jr_sim.py). build_session.py builds the configs.
+"""Exp 2c plan: two hierarchy blocks, after a flat practice. Most of this text is about the
+first block; HIERARCHY2, below, has its own comment. This script encodes the
+plan and checks it with the join/refine learner (design/exp2b/jr_sim.py).
+build_session.py builds the config, build_spreadsheet.py a workbook with the balance
+calculations as formulas. The conjunctive (overlapping types) design that was once block 2
+is saved in design/exp2-conjunctive (2026-12-17).
 
-Decisions (2026-12-09, from the design interview):
-  - One element per base (no two elements from one symbol family), so groups can
-    only be learned from behaviour, never from looks.
-  - Hierarchy block (user's (AB)C tree, 2026-12-10): A = a1 a2 and B = b join
-    first into AB, then AB and C = c1 c2 join into ABC; X = x1 x2 is outside and
-    gives the test machine its idle results. One test (user, 2026-12-10: "if the
-    shortcut is just filling the types, then a middle test is enough"): mid shows a1
-    and c1 active (they meet only at ABC) and asks b. The tree says active; filling
-    in only the small types (A, C) says unknown. The asked element must not share a
-    small group with a shown one, or the small group answers it. So A and C need two
-    elements each; B can be one. Near (a1 b shown, c2 asked) and far are dropped.
-  - Overlap block (user's design, 2026-12-09/10): groups ABCDE and CDEFG sharing
-    CDE. Each is the active side of a training machine whose idle side is three
-    fillers of its own (U V W, X Y Z). The test machine shows A and G active and C
-    and E idle and asks about D; only the overlap CDE holds C and E without A or G,
-    so D should be idle. In the model this depends on the clash rule (MODELS): jr_sim
-    gives D unknown, local idle results give D active, "larger gives way" gives D idle.
-  - One result per screen (user, 2026-12-10: "one observation/prediction/attention
-    check at a time ... serialize everything"), in a MIXED order (user, 2026-12-10:
-    not machine by machine, not active then idle). Each block's "order" lists the
-    screens as runs, the way Exp 1 mixes them (blocks-config-4obj.json): runs of 1-4
-    screens, every training machine comes back, active and idle mixed within each
-    machine, the test machine shows up once mid-block and its last run ends the block,
-    right before the question. check_order() enforces this. The orders were picked
-    from a search over such orders (attention checks, below, included).
-    The model is run three ways (READINGS): "History", where the learner takes in each
+Decisions (user, 2026-12-17, after testing the first version; commit 59ca316):
+  - The test machine rejects elements that no tree machine shows. Before, the machine
+    that taught "A-E are one type" (rejects A-E, accepts X Y) was the exact opposite of
+    the test machine (accepts A and E, rejects X Y), so flipping it gave the right
+    answer without any hierarchy.
+  - Pairwise co-occurrence can't answer the critical questions: the asked element has
+    behaved like each accepted element on at most 50% of the machines that tested both
+    (it was 67% for A and 50% for E), and was never tested together with a rejected one.
+    This took one extra machine (M5, the reverse of M3). How A and E go together is
+    the hierarchy, and is meant to help.
+  - Three predictions, all of them core questions: the type in the middle has three
+    elements (C D E) and all three are asked. Two right of three earns a bonus. Their
+    outcomes are held back until the last one is answered, then shown one by one, so no
+    outcome can change a later answer.
+
+The tree (letters run A-L, left to right, so every type is a run of letters; test mode
+shows these same letters):
+
+          everything
+         /     |     \
+    ABCDEFG   HIJ    K L
+      /   \
+  ABCDE    FG
+   /  \
+  AB  CDE
+
+  M1  accepts A B C D E   rejects F G              ABCDE is one type, FG another
+  M2  accepts H I         rejects A B C D E F G    ABCDEFG is one type
+  M3  accepts A B         rejects C D E            AB and CDE are different types
+  M4  accepts K L         rejects H I J            the elements M6 rejects, seen before
+  M5  accepts C D E       rejects A B              the extra machine for co-occurrence
+  M6  accepts A F         rejects K L              asks C, D, E
+
+  Why M4: without it M6 would reject elements never seen before, and "accept what is
+  familiar, reject what is new" would answer. J: with only H and I on its idle side, M4
+  would say "everything but H I", as M2 does, and the learner (jr_sim's own rule) would
+  put K L in one type with A-G.
+
+  All three questions have the same answer, active: A and F only meet in ABCDEFG.
+  Filling in the small types (A stands for AB, F for FG) says nothing about C D E. What
+  three active answers can't rule out (check_shortcuts prints it): calling everything
+  active that isn't like a rejected element, and reversing M2. Until 2026-12-17 a
+  control (an element outside the tree) and an easy idle question separated those.
+
+Kept from before:
+  - One element per symbol family, so types can only be learned from behaviour.
+  - Active and idle results come in a mixed order, machines take turns, and the test
+    machine shows up once mid-block and again right before the questions.
+Screens (user, 2026-12-17): one screen shows a whole History cell (everything a machine
+accepts, or everything it rejects), so the elements of a type are introduced together.
+The cells of different machines are interleaved: "order" lists them, M1+ being M1's
+active cell. check_order() enforces the order's rules. It was picked from the list of all
+orders that pass them (attention checks, in build_session.py, included). Machines are
+numbered in the order they first appear.
+  - The model is run three ways (READINGS): "History", where the learner takes in each
     machine's whole row, as the History shows it, machines in the order they first
-    appear; "one at a time", where it updates after every screen in the block's order
+    appear; "one at a time", where it updates after every screen (a cell) in the block's order
     and never looks back; and the same tidied once after the last training screen
-    (jr_sim's coarsen). The hierarchy block gives the same answers in all three (in
-    the History reading, machine 1 must come before machine 2). With the mixed order,
-    the overlap block also gives D idle one at a time under the reference rule, though
-    not every design group forms that way.
-  - Controls (user, 2026-12-09): only what is asked about must be balanced.
-    Every machine that is asked about shows as many active as idle results;
-    every element that is asked about has been active as often as idle before
-    it is asked, or leans against the prediction.
-  - Each test machine is asked about right after its own results, and the question
-    is the block's last trial. Block order is fixed: hierarchy, then overlap (user,
-    2026-12-10). Attention checks (outcome and pair) are placed in build_session.py.
+    (jr_sim's coarsen).
+  - The machine asked about shows as many active as idle results; every asked element
+    has been active as often as idle before, or leans against the prediction.
+  - Every machine, revealed outcomes included, fits the tree (fits()). On M6 only the
+    active side is one type.
   - Practice: flat (two machines over separate elements, four groups), then a third
     machine for prediction practice that shows one element of two groups and asks
     about their partners (the groups answer it).
-  - Symbol families: 7 (hierarchy) + 13 (overlap) = all 20, so the two blocks
-    share no family. The practice's 8 elements reuse families with symbols no
-    block uses. Machines: 3 + 4 + 3 = 10 of the 12 images.
 
 Run:  python3 design/exp2c/plan_check.py
 """
@@ -67,98 +90,126 @@ def O(results):
     return [(r[:-1], r[-1] == "+") for r in results.split()]
 
 
-def R(text):
-    """A block's screens as runs: "t1: g+ a- | t3: y+ b-" means two screens of t1
-    (g active, a idle), then two of t3."""
-    runs = []
-    for part in text.split("|"):
-        machine, results = part.split(":")
-        runs.append((machine.strip(), O(results)))
-    return runs
+def screen_list(block):
+    """The block's screens, one cell each: [(machine, [(element, active), ...]), ...].
+    "M1+" in block["order"] is M1's active cell, "M1-" its idle cell. The engine lists
+    a screen's elements by the letters shown."""
+    rows = dict(block["training"]) | {name: seq for name, seq, *_ in block.get("tests", [])}
+    return [(c[:-1], [(b, a) for b, a in rows[c[:-1]] if a == (c[-1] == "+")]) for c in block["order"].split()]
 
 
-def screen_list(order):
-    """[(machine, element, active), ...], one per screen."""
-    return [(m, b, a) for m, run in order for b, a in run]
+def results(block):
+    """Every result in the order shown: [(machine, element, active), ...]."""
+    return [(m, b, a) for m, cell in screen_list(block) for b, a in cell]
 
 
-# Each block: elements (one letter each), the structure's groups, training machines,
-# test machines (name, shown, asked, truth), and how to print element names.
-#
-# The (AB)C tree (user, 2026-12-10):          everything
-#                                              /        \
-#                                           ABC          X = x1 x2
-#                                          /    \
-#                                        AB      C = c1 c2
-#                                       /  \
-#                               A = a1 a2    B = b
-# Mid shows a1 and c1 active: two elements from two groups that meet only at ABC.
-# Three ways to answer (strategies(), below):
-#   hierarchy           b active   (the smallest group holding a1 and c1 is ABC)
-#   small groups only   b unknown  (a1 stands for A, c1 for C; b is in neither)
-#   exclusion           b active   (b isn't on the idle side; same answer as the tree)
-# Training: one machine per split (AB|C, A|b, ABC|X). In the History reading AB
-# must exist before b is split from A (t1 before t2): split first, the side opposite b
-# grows to "everything but b", which leaves a stray a1 a2 c1 c2 and b becomes unknown.
-# b is 1 active / 2 idle before mid asks it (leaning against "active", the user's rule).
+# The block: elements (one letter each), the tree's groups, training machines, the test
+# machine (name, shown, asked, its active elements), and what each question is for.
 HIERARCHY = {
     "title": "Hierarchy block",
-    "elements": "abeghxy",
-    "groups": ["ab", "abe", "gh", "abegh", "xy"],
-    "training": [("t1", O("a- e- b- g+ h+")),          # C active, AB idle
-                 ("t2", O("a- b- e+")),                # b active, A idle
-                 ("t3", O("a- g- b- h- e- x+ y+"))],   # X active, ABC idle
-    "tests": [("mid", O("a+ x- g+ y-"), "e", "abegh")],  # a1 c1 active (meet at ABC), asks b
-    # On screen (a1 a2 b c1 c2 x1 x2 = a b e g h x y): t1: c1+ a1- | t3: x2+ a2- |
-    # t2: a1- b+ | t1: a2- | t2: a2- | t3: a1- | mid: x1- | t3: b- | t1: c2+ b- |
-    # t3: x1+ c1- c2- | mid: a1+ x2- c1+
-    "order": R("t1: g+ a- | t3: y+ b- | t2: a- e+ | t1: b- | t2: b- | t3: a- | mid: x- | t3: e- "
-               "| t1: h+ e- | t3: x+ g- h- | mid: a+ y- g+"),
-    "names": dict(zip("abeghxy", ["a1", "a2", "b", "c1", "c2", "x1", "x2"])),
-    "halves": ["ab", "abe", "gh", "abegh", "xy"],
-    "strategies": True,
-    "sameOneAtATime": True,   # the one-at-a-time reading must give the same answers
+    "elements": "ABCDEFGHIJKL",
+    "groups": ["AB", "CDE", "FG", "ABCDE", "ABCDEFG", "HI", "HIJ", "KL"],
+    "training": [("M1", O("A+ B+ C+ D+ E+ F- G-")),
+                 ("M2", O("H+ I+ A- B- C- D- E- F- G-")),
+                 ("M3", O("A+ B+ C- D- E-")),
+                 ("M4", O("K+ L+ H- I- J-")),
+                 ("M5", O("C+ D+ E+ A- B-"))],
+    "tests": [("M6", O("A+ F+ K- L-"), "CDE", "ABCDEFG")],
+    "kinds": {"C": "critical", "D": "critical", "E": "critical"},
+    # C D E are last seen idle, so the latest result can't favour the tree's answer, and
+    # K L are introduced (M4+) before M6 rejects them. The attention checks (build_session
+    # CHECKS) need this order too: each compares two elements at a moment when every machine
+    # has shown both or neither. D/G only works between M1- and M3- or M5+, J/K only between
+    # M4- and M6-.
+    "order": "M1+ M2- M3+ M4+ M1- M4- M5+ M3- M6- M2+ M5- M6+",
+    "names": {c: c for c in "ABCDEFGHIJKL"},
+    # Each base type gets neighbouring letters in a session (user, 2026-12-17); where in the
+    # alphabet is random, so the letters don't say which types combine.
+    "base_types": ["AB", "CDE", "FG", "HIJ", "KL"],
+    "fit": "active",
 }
+QUESTION_KINDS = ("critical", "control", "easy")
 
-# Two overlapping groups, ABCDE and CDEFG, sharing CDE (user, 2026-12-09). Each is
-# the active side of a training machine whose idle side is three irrelevant fillers
-# of its own (U V W for machine 1, X Y Z for machine 2; 2 each also works, 1 doesn't).
-# A and B are never tested on machine 2, nor F and G on machine 1, so no machine
-# separates AB, CDE and FG as cells: CDE exists only as the overlap of the two groups.
-# (With the other group's part on the idle side, AB / CDE / FG show up directly as
-# three cells, a flat or tree structure; with fillers shared by both machines, machine
-# 2's group swells to ABCDEFG.)
-# The test machine shows A and G active and C and E idle and asks about D. The only
-# learned group holding C and E but neither A nor G is the overlap CDE, so D should
-# be idle. D is active on both training machines (2/0), which leans against that
-# (user: if it can't be balanced, make it work against us). Truth: the overlap stays
-# idle; the active side is meant to form a new group (fit = "idle").
-OVERLAP = {
-    "title": "Overlap block",
-    "elements": "ABCDEFGUVWXYZ",
-    "groups": ["ABCDE", "CDEFG", "CDE", "UVW", "XYZ"],
-    "training": [("M1", O("U- V- W- A+ B+ C+ D+ E+")),
-                 ("M2", O("X- Y- Z- C+ D+ E+ F+ G+"))],
-    "tests": [("overlap", O("A+ C- G+ E-"), "D", "ABFGUVWXYZ")],
-    "order": R("M1: W- E+ V- | M2: C+ E+ | M1: B+ U- D+ | M2: D+ | M1: C+ | M2: F+ Z- | overlap: A+ "
-               "| M2: Y- G+ X- | M1: A+ | overlap: C- E- G+"),
-    "names": {c: c for c in "ABCDEFGUVWXYZ"},
-    "halves": ["ABCDE", "CDEFG", "CDE"],
+
+def tree_active(block):
+    """Is the tree's answer active (the test machine accepts its elements) or idle?"""
+    return block.get("answer", "active") == "active"
+
+
+# Block 2 (user, 2026-12-17): the same principle with another tree. First [[A, B], [C, D]];
+# now (user, later the same day) [[A, B], [C], [D, E]]: "we add one more element in". Type C
+# is one element on its own, under the top group only. A = AB, B = CD, C = E, D = FG, E = HI.
+# The test machine shows one element of A and one of E and asks about B, C and D, one element
+# each. (For the first tree the user wrote "present A and D and ask about C and D"; D is on
+# screen, so its other element would be answered by its own type. Read as B and C.)
+# C is the point of the new tree: only the top group links it to A and E. B and D could
+# also be answered from the middle groups AB and DE.
+# The elements are named A, B, C... again, as in block 1 (user, 2026-12-17: "we can use the ABC
+# again for testing purposes"), and test mode shows these names. Apart from K and L (below),
+# they are different elements: the engine draws each block's own, and participants never see
+# a letter in both parts except on K and L.
+#
+# The right answer is idle (user, 2026-12-17): block 1 ends by showing that everything asked
+# was active, and with active here too, carrying that over would win block 2. Now neither
+# "always active" nor "always idle" gets more than half of the six questions.
+#
+#   M1  accepts F G H I      rejects A B C D     types A and B go together, D and E too
+#   M2  accepts A B          rejects C D         types A and B differ (with M5)
+#   M3  accepts A ... I      rejects M N         all five types go together
+#   M4  accepts H I          rejects F G         types D and E differ (with M8)
+#   M5  accepts C D          rejects A B
+#   M6  accepts E            rejects A B         C isn't like A (for the rule on A)
+#   M7  accepts E            rejects H I         C isn't like E (for the rule on H)
+#   M8  accepts F G          rejects H I
+#   M9  accepts K L          rejects A H         asks C, E, F
+#
+# K and L are part 1's K and L, the same elements (user, 2026-12-17: "We can share elements
+# between trials, that's fine -- just not machines"). Part 1 shows them as one type, outside
+# its tree; here no machine shows them before M9. Being known as a type is what a machine
+# like part 1's M4 did for its test machine; the model needs it to answer ("known" below),
+# and it saves a machine: the session needs 6 + 9 + 3 (practice) = 18 machines, from 19
+# pictures (user, 2026-12-17: "we can add one more machine too since we are creating new"), so
+# no machine appears twice.
+#
+# Why nine machines. Every machine must fit the tree, and a machine that shows C with
+# anything from both sides of it splits the top group: C can only be set against one side at
+# a time. On M3 C behaves like A and H; one machine against each (M6, M7) brings both to 50%.
+# M1 teaches the middle groups and sets B against H and D against A; with M3 that makes B
+# like A, and D like E, twice, so two machines must tell A and B apart (M2, M5) and two D
+# and E (M4, M8). E is active on all three machines that show it, and C is active 2 of 4
+# times and F 3 of 4: every history leans against "idle".
+# The order comes from a search: every rule here, the five checks of build_session.py three
+# screens apart, M3's all-together result early (screen 4), and M9 first at screen 13.
+HIERARCHY2 = {
+    "title": "Hierarchy block 2",
+    "elements": "ABCDEFGHIKLMN",
+    "groups": ["AB", "CD", "E", "FG", "HI", "ABCD", "FGHI", "ABCDEFGHI", "KL", "MN"],
+    "known": ["KL"],   # from part 1 (HIERARCHY's K L, the same elements)
+    "training": [("M1", O("F+ G+ H+ I+ A- B- C- D-")),
+                 ("M2", O("A+ B+ C- D-")),
+                 ("M3", O("A+ B+ C+ D+ E+ F+ G+ H+ I+ M- N-")),
+                 ("M4", O("H+ I+ F- G-")),
+                 ("M5", O("C+ D+ A- B-")),
+                 ("M6", O("E+ A- B-")),
+                 ("M7", O("E+ H- I-")),
+                 ("M8", O("F+ G+ H- I-"))],
+    "tests": [("M9", O("K+ L+ A- H-"), "CEF", "KL")],
+    "answer": "idle",
+    "kinds": {"C": "critical", "E": "critical", "F": "critical"},
+    "order": "M1+ M2- M1- M3+ M4- M3- M2+ M4+ M5- M6+ M7+ M8- M9+ M8+ M7- M6- M5+ M9-",
+    "names": {c: c for c in "ABCDEFGHIKLMN"},
+    "base_types": ["AB", "CD", "E", "FG", "HI", "KL", "MN"],
     "fit": "idle",
 }
+BLOCKS = [HIERARCHY, HIERARCHY2]
 
-# Practice: two flat machines to watch (four groups: ab cd ef gh), then a third that
-# shows a and g and asks about their partners b and h, which the groups answer. The
-# watched screens are mixed too; the first two (one machine, active then idle) carry
+# Practice: two flat machines to watch (four groups: ab cd ef gh), one cell per screen,
+# then a third that shows a and g and asks about their partners b and h, which the
+# groups answer. The first screen is an active cell and the second an idle one, for
 # Exp 1's first tooltips.
-PRACTICE = {"machines": [("PM1", O("a+ c- b+ d-")), ("PM2", O("e+ g- f+ h-"))],
-            "order": R("PM1: a+ c- | PM2: g- e+ f+ | PM1: d- b+ | PM2: h-"),
+PRACTICE = {"training": [("PM1", O("a+ b+ c- d-")), ("PM2", O("e+ f+ g- h-"))],
+            "order": "PM1+ PM2- PM1- PM2+",
             "predict": ("PM3", O("a+ g-"), {"b": True, "h": False})}
-
-
-def screens(seq):
-    """A machine's screens: one result each."""
-    return [[r] for r in seq]
 
 
 def flat(seq):
@@ -204,7 +255,7 @@ MODELS = [("generalized", Learner, "generalized"), ("local", Learner, "local"),
           ("larger gives way", LargerGivesWay, "generalized")]
 REFERENCE = "larger gives way"   # the prediction an unbalanced asked element must work against
 
-# How the learner takes in the results, which come one per screen in a mixed order.
+# How the learner takes in the results, which come one cell per screen in a mixed order.
 # "History": each machine's whole row together, as the History shows it, machines in
 # the order they first appear (the reading the design is checked against). "one at a
 # time": it updates after every screen, in the block's order, and never looks back;
@@ -217,12 +268,22 @@ def training_order(block):
     names = [n for n, _ in block["training"]]
     if "order" not in block:
         return names
-    return list(dict.fromkeys(m for m, _ in block["order"] if m in names))
+    return list(dict.fromkeys(m for m, _ in screen_list(block) if m in names))
+
+
+def new_learner(block, neg, cls=Learner):
+    """A learner at the start of the block. block["known"]: types of elements the
+    participant met in an earlier block (user, 2026-12-17: blocks may share elements, not
+    machines), held as groups from the start."""
+    L = cls(block["elements"], neg)
+    for t in block.get("known", ()):
+        L.L.T = L.L._with(frozenset(t))
+    return L
 
 
 def learner_after_training(block, neg, cls=Learner):
     """History reading: each training machine's whole row, in order of appearance."""
-    L = cls(block["elements"], neg)
+    L = new_learner(block, neg, cls)
     rows = dict(block["training"])
     for name in training_order(block):
         L.observe_many(name, flat(rows[name]))
@@ -240,15 +301,15 @@ def predictions(block, order, neg, cls=Learner):
 
 
 def one_at_a_time(block, neg, cls=Learner, tidied=False):
-    """Every screen in the block's order, one result at a time; the questions at the
-    end. Returns the predictions and the groups held after the last training screen."""
-    L = cls(block["elements"], neg)
+    """Every screen in the block's order, one cell at a time; the questions at the end.
+    Returns the predictions and the groups held after the last training screen."""
+    L = new_learner(block, neg, cls)
     train = {n for n, _ in block["training"]}
-    scr = screen_list(block["order"])
-    last = max(i for i, (m, _, _) in enumerate(scr) if m in train)
+    scr = screen_list(block)
+    last = max(i for i, (m, _) in enumerate(scr) if m in train)
     groups = None
-    for i, (m, b, a) in enumerate(scr):
-        L.observe_many(m, [(b, a)])
+    for i, (m, cell) in enumerate(scr):
+        L.observe_many(m, cell)
         if i == last:
             if tidied:
                 L.coarsen()
@@ -258,31 +319,28 @@ def one_at_a_time(block, neg, cls=Learner, tidied=False):
 
 
 def check_order(block):
-    """The block's screens: exactly the machines' results, mixed the way Exp 1 mixes
-    them (see the module docstring)."""
-    order = block["order"]
-    train = [n for n, _ in block["training"]]
-    tests = [n for n, *_ in block["tests"]]
-    assert len(tests) == 1, "one test machine per block (its last run ends the block)"
-    defined = {n: sorted(s) for n, s in block["training"]} | {n: sorted(s) for n, s, *_ in block["tests"]}
-    shown = {}
-    for m, run in order:
-        shown.setdefault(m, []).extend(run)
-    assert {m: sorted(s) for m, s in shown.items()} == defined, "the order doesn't show exactly the machines' results"
-    assert all(a[0] != b[0] for a, b in zip(order, order[1:])), "two runs of one machine in a row"
-    assert all(1 <= len(run) <= 4 for _, run in order), "runs are 1-4 screens"
-    runs = {m: sum(mm == m for mm, _ in order) for m in shown}
-    assert all(runs[m] >= 2 for m in train), "every training machine comes back"
-    assert order[-1][0] == tests[0] and runs[tests[0]] == 2, "the test machine: once mid-block, then the last run"
-    assert order[0][0] in train and len(order[0][1]) >= 2, "the block opens with 2+ screens of a training machine"
-    for m, seq in shown.items():
-        s = [a for _, a in seq]
-        if any(s) and not all(s):
-            assert s != sorted(s) and s != sorted(s, reverse=True), f"{m}: active and idle results aren't mixed"
-    print("  order: " + " | ".join(f"{m}: " + " ".join(f"{block['names'][b]}{'+' if a else '-'}" for b, a in run)
-                                   for m, run in order))
-    print(f"  {sum(map(len, (r for _, r in order)))} screens in {len(order)} runs; every training machine comes "
-          "back; active and idle mixed on every machine; the test machine once mid-block, then last")
+    """Every cell once, machines taking turns, active and idle mixed."""
+    order = block["order"].split()
+    test = block["tests"][0][0]
+    names = [n for n, _ in block["training"]] + [test]
+    assert sorted(order) == sorted(n + s for n in names for s in "+-"), "each machine's two cells, once each"
+    assert all(a[:-1] != b[:-1] for a, b in zip(order, order[1:])), "one machine twice in a row"
+    signs = "".join(c[-1] for c in order)
+    assert "+++" not in signs and "---" not in signs, "three active or three idle screens in a row"
+    assert "++" in signs and "--" in signs, "active and idle strictly alternate (predictable)"
+    first_seen = list(dict.fromkeys(c[:-1] for c in order))
+    assert first_seen == names, "machines are numbered in the order they first appear"
+    assert order[-1][:-1] == test, "the test machine's last cell comes right before the questions"
+    met = {}
+    for m, cell in screen_list(block):
+        for b, _ in cell:
+            met.setdefault(b, m)
+    known = set("".join(block.get("known", ())))
+    assert not any(met[b] == test and b not in known for b, _ in block["tests"][0][1]), \
+        "the test machine shows an element nobody has seen"
+    print("  screens: " + " | ".join(f"{m} {'accepts' if cell[0][1] else 'rejects'} {' '.join(b for b, _ in cell)}"
+                                     for m, cell in screen_list(block)))
+    print(f"  {len(order)} screens, one cell each; machines take turns; {test} once mid-block, then last")
 
 
 def fits(lattice, active, idle, mode="both"):
@@ -298,159 +356,207 @@ def fits(lattice, active, idle, mode="both"):
     return not (lattice.close(active) & lattice.close(idle))
 
 
+def together(block, x, y):
+    """Over the training machines that tested both x and y: (how many treated them alike,
+    how many tested both). The user's co-occurrence."""
+    both = [(dict(seq)[x], dict(seq)[y]) for _, seq in block["training"] if {x, y} <= dict(seq).keys()]
+    return sum(a == b for a, b in both), len(both)
+
+
 def strategies(block):
-    """Three ways to answer a test question from the design's groups:
-    hierarchy: the smallest group holding the shown active elements (and idle ones);
-    small groups only: each shown element stands for the smallest group of 2+ holding it;
-    exclusion: everything not covered by the idle side is active."""
+    """What each way of answering says about every question, from the shown results:
+    tree: the smallest group holding the shown active elements (or the idle ones);
+    small types: each shown element stands only for the smallest group of 2+ holding it;
+    pairs: each shown element votes for its own result if the asked one has mostly been
+      like it, against it if mostly unlike (co-occurrence, one pair at a time);
+    not rejected: everything that isn't in an idle element's small type is active;
+    not accepted: everything that isn't in an active element's small type is idle;
+    flip: the opposite of the training machine that most contradicts the shown results;
+    base rate: whatever the asked element has done more often."""
     lat = Lattice(block["elements"], block["groups"])
     multi = sorted((g for g in block["groups"] if len(g) > 1), key=len)
     own = lambda x: set(next((g for g in multi if x in g), x))  # noqa: E731
+    sign = lambda v: "acc" if v > 0 else "rej" if v < 0 else "unk"  # noqa: E731
+    name, seq, asked, _ = block["tests"][0]
+    shown = dict(seq)
+    act, idl = {b for b, a in seq if a}, {b for b, a in seq if not a}
+    sa, si = set().union(*map(own, act)), set().union(*map(own, idl))
+    against = lambda row: sum(dict(row).get(b, a) != a for b, a in seq)  # noqa: E731
+    flipped = dict(max((row for _, row in block["training"]), key=against))
     out = {}
-    for name, seq, asked, _ in block["tests"]:
-        act = {b for b, a in flat(seq) if a}
-        idl = {b for b, a in flat(seq) if not a}
-        sa, si = set().union(*map(own, act)), set().union(*map(own, idl))
-        for e in asked:
-            out[(name, e)] = {
-                "hierarchy": "acc" if e in lat.close(act) else "rej" if e in lat.close(idl) else "unk",
-                "small groups only": "acc" if e in sa else "rej" if e in si else "unk",
-                "exclusion": "rej" if e in si else "acc",
-            }
+    for e in asked:
+        votes = 0
+        for b, a in seq:
+            alike, n = together(block, e, b)
+            if n:
+                votes += (2 * alike / n - 1) * (1 if a else -1)
+        past = [a for _, row in block["training"] for b, a in row if b == e]
+        out[e] = {
+            "tree": "acc" if e in lat.close(act) else "rej" if e in lat.close(idl) else "unk",
+            "small types": "acc" if e in sa else "rej" if e in si else "unk",
+            "pairs": sign(votes),
+            "not rejected": "rej" if e in si else "acc",
+            "not accepted": "acc" if e in sa else "rej",
+            "flip": "unk" if e not in flipped else "rej" if flipped[e] else "acc",
+            "base rate": sign(sum(past) * 2 - len(past)),
+        }
+    assert not shown.keys() & set(asked), f"{name} shows an element it asks about"
     return out
+
+
+WORDS = {"acc": "active", "rej": "idle", "unk": "-"}
+
+
+def check_shortcuts(block):
+    """The questions can't be answered without the tree (user, 2026-12-17)."""
+    name, seq, asked, _ = block["tests"][0]
+    shown = dict(seq)
+    kinds = block["kinds"]
+    critical = [e for e in asked if kinds[e] == "critical"]
+    assert len(critical) >= 3 and set(kinds.values()) <= set(QUESTION_KINDS), "three core questions"
+
+    print(f"  {name} against each training machine (its shown elements they also tested):")
+    side = tree_active(block)
+    of_tree = {b for b, a in seq if a == side}
+    answer, other = ("acc", "rej") if side else ("rej", "acc")
+    for m, row in block["training"]:
+        row = dict(row)
+        shared = [b for b in shown if b in row]
+        opposite = [b for b in shared if row[b] != shown[b]]
+        print(f"    {m}: {' '.join(shared) or 'none'}" + (f"; opposite on {' '.join(opposite)}" if opposite else ""))
+        # No machine may repeat or reverse the test machine: at most half its elements,
+        # and never one of the tree and one from outside it together.
+        assert 2 * len(shared) <= len(shown), f"{m} tested {shared} of {name}'s elements"
+        assert not (set(shared) & of_tree and set(shared) - of_tree), f"{m} tested both sides of {name}"
+
+    print("  co-occurrence (alike / machines that tested both), asked element with each shown one:")
+    for e in asked:
+        cells = {b: together(block, e, b) for b in shown}
+        print(f"    {e} ({kinds[e]}): " + "   ".join(
+            f"{b}{'+' if shown[b] else '-'} " + (f"{a}/{n} = {a / n:.0%}" if n else "never together")
+            for b, (a, n) in cells.items()))
+        if kinds[e] == "critical":
+            for b, (a, n) in cells.items():
+                if b in of_tree:
+                    assert n and 2 * a <= n, f"{e} behaved like {b} on {a} of {n} machines (over 50%)"
+                else:
+                    assert n == 0, f"{e} was tested together with {b}, from outside the tree"
+
+    st = strategies(block)
+    ways = list(next(iter(st.values())))
+    print("  what each way of answering says:")
+    print("    " + " " * 14 + "".join(f"{w:14}" for w in ways))
+    for e in asked:
+        print(f"    {e} {'(' + kinds[e] + ')':12}" + "".join(f"{WORDS[st[e][w]]:14}" for w in ways))
+    for e in critical:
+        assert st[e]["tree"] == answer
+        assert st[e]["small types"] == "unk", f"{e} can be answered without the tree"
+        # Leaning against the tree's answer is fine (user, 2026-12-17), towards it isn't.
+        assert answer not in (st[e]["pairs"], st[e]["base rate"]), f"{e} can be answered without the tree"
+    same = [w for w in ways[1:] if all(st[e][w] == st[e]["tree"] for e in asked)]
+    assert not {"small types", "pairs", "base rate"} & set(same)
+    print("  ruled out: " + ", ".join(w for w in ways[1:] if w not in same)
+          + ("; gives the tree's answers too: " + ", ".join(same) if same else ""))
 
 
 def check(block):
     nm = block["names"]
     names = lambda s: " ".join(nm[c] for c in s)  # noqa: E731
     lat = Lattice(block["elements"], block["groups"])
+    test, test_seq, asked, truth = block["tests"][0]
     print(f"== {block['title']}")
+    for g, h in itertools.combinations(map(set, block["groups"]), 2):
+        assert not g & h or g <= h or h <= g, f"groups {g} and {h} cross: not a tree"
+    assert sorted("".join(block["base_types"])) == sorted(block["elements"]), "every element in one base type"
+    for t in block["base_types"]:
+        assert len(t) == 1 or t in block["groups"], f"base type {t} isn't a group of the tree"
+        for m, seq in block["training"]:
+            assert len({a for b, a in seq if b in t}) <= 1, f"{m} tells the elements of {t} apart"
     check_order(block)
     learner = learner_after_training(block, "generalized")
     learned = sorted(("".join(sorted(t)) for t in learner.L.T if 1 < len(t) < len(block["elements"])), key=len)
-    wanted = {"".join(sorted(g)) for g in block["groups"]}
+    wanted = {"".join(sorted(g)) for g in block["groups"] if len(g) > 1}  # one element: a group anyway
     print("  groups learned in training:", " | ".join(names(t) for t in learned if t in wanted))
     stray = [t for t in learned if t not in wanted]
     print("  stray groups (not in the design):", " | ".join(names(t) for t in stray) or "none")
     missing = [g for g in wanted if g not in learned]
     assert not missing, f"training doesn't teach {missing}"
 
-    if block.get("strategies"):
-        st = strategies(block)
-        for (name, e), d in st.items():
-            print(f"  {name} asks {nm[e]}: " + "   ".join(f"{k} {v}" for k, v in d.items()))
-        # The test must tell the tree from filling in only the small groups. With mid
-        # alone it can't tell the tree from exclusion (a plain lean toward "active").
-        assert all(d["hierarchy"] != d["small groups only"] for d in st.values()), \
-            "the test can't tell the tree from filling in only the small groups"
-        same = [k for k in ("exclusion",) if all(d["hierarchy"] == d[k] for d in st.values())]
-        print("  the test tells the tree from filling in only the small groups"
-              + (f"; it can't tell it from {', '.join(same)}" if same else ""))
+    check_shortcuts(block)
 
-    mode = block.get("fit", "both")
-    for label, cls, neg in MODELS:
-        seen = {repr(sorted(predictions(block, order, neg, cls).items()))
-                for order in itertools.permutations(block["tests"])}
-        assert len(seen) == 1, f"{label}: predictions depend on test order"
-        p = predictions(block, block["tests"], neg, cls)
-        print(f"  model ({label:14}): " + "   ".join(
-            f"{n}: " + ", ".join(f"{nm[e]} {v}" for e, v in d.items()) for n, d in p.items()))
-    # One result per screen: the same screens taken in one at a time, in the block's order.
+    # The learner: its own rule and the reference rule must give the tree's answers to
+    # every question, in every reading; with idle results kept local, the critical ones.
+    tree = {e: d["tree"] for e, d in strategies(block).items()}
     wanted_all = {frozenset(g) for g in block["groups"]}
-    for reading in READINGS[1:]:
+    for reading in READINGS:
         for label, cls, neg in MODELS:
-            p, held = one_at_a_time(block, neg, cls, tidied=reading.endswith("tidied"))
-            ref = predictions(block, block["tests"], neg, cls)
-            groups_ok = wanted_all <= held
-            print(f"  {reading:21} ({label:16}): " + "   ".join(
-                f"{n}: " + ", ".join(f"{nm[e]} {v}" for e, v in d.items()) for n, d in p.items())
-                + ("" if p == ref else "   <- differs from the History reading")
-                + ("" if groups_ok else "   (the design's groups don't all form)"))
-            if block.get("sameOneAtATime"):
-                assert p == ref, f"{reading}, {label}: the order of results changes the answer"
+            if reading == READINGS[0]:
+                p, held = predictions(block, block["tests"], neg, cls)[test], set(learner_after_training(block, neg, cls).L.T)
+            else:
+                p, held = one_at_a_time(block, neg, cls, tidied=reading.endswith("tidied"))
+                p = p[test]
+            print(f"  model, {reading:21} ({label:16}): " + "  ".join(f"{nm[e]} {WORDS[v]}" for e, v in p.items())
+                  + ("" if wanted_all <= held else "   (the design's groups don't all form)"))
+            for e in asked:
+                # Where idle results stay local, the model can't call an untried element idle
+                # at all: it has no answer to hold it to in a block whose answer is idle.
+                if neg == "generalized" or (block["kinds"][e] == "critical" and tree_active(block)):
+                    assert p[e] == tree[e], f"{reading}, {label}: {e} is {p[e]}, the tree says {tree[e]}"
 
-    print("  test machines (shown, truth, outcomes revealed after the questions):")
-    final = {}
+    # Every machine, outcomes included, fits the tree.
+    rest = set(block["elements"]) - set(truth)
+    assert all(a == (b in truth) for b, a in test_seq), f"{test}: screens contradict its truth"
+    assert lat.close(truth) == set(truth), f"{test}: its active side isn't a group of the tree"
     for name, seq in block["training"]:
-        final[name] = {"a": {b for b, a in flat(seq) if a}, "r": {b for b, a in flat(seq) if not a}}
-    for name, seq, asked, truth in block["tests"]:
-        seq = flat(seq)
-        rest = set(block["elements"]) - set(truth)
-        assert all(a == (b in truth) for b, a in seq), f"{name}: screens contradict its truth"
-        assert fits(lat, set(truth), rest, mode), f"{name}: truth cuts across the structure"
-        assert mode != "active" or lat.close(truth) == set(truth), f"{name}: truth's active side isn't a learned group"
-        assert mode != "idle" or lat.close(rest) == rest, f"{name}: truth's idle side isn't a learned group"
-        outcomes = {e: e in truth for e in asked}
-        final[name] = {"a": {b for b, a in seq if a} | {e for e, v in outcomes.items() if v},
-                       "r": {b for b, a in seq if not a} | {e for e, v in outcomes.items() if not v}}
-        print(f"    {name}: {names(''.join(b for b, a in seq if a))} active, "
-              f"{names(''.join(b for b, a in seq if not a))} idle; truth {names(truth)}; "
-              + ", ".join(f"{nm[e]} {'active' if v else 'idle'}" for e, v in outcomes.items()))
-    bad = [n for n, s in final.items() if not fits(lat, s["a"], s["r"], mode)]
-    assert not bad, f"machines that cut across the structure once outcomes are shown: {bad}"
-    print("  every machine, outcomes included, fits the structure"
-          + {"active": " (active side; the test's idle side is meant to form a new group)",
-             "idle": " (idle side; the test's active side is meant to form a new group)"}.get(mode, ""))
+        assert fits(lat, {b for b, a in seq if a}, {b for b, a in seq if not a}), f"{name} cuts across the tree"
+    outcomes = {e: e in truth for e in asked}
+    active = {b for b, a in test_seq if a} | {e for e, v in outcomes.items() if v}
+    idle = {b for b, a in test_seq if not a} | {e for e, v in outcomes.items() if not v}
+    assert fits(lat, active, idle, block["fit"]) and idle <= rest
+    print(f"  {test}: accepts {names(truth)}; outcomes: "
+          + ", ".join(f"{nm[e]} {'active' if v else 'idle'}" for e, v in outcomes.items()))
+    print(f"  every machine, outcomes included, fits the tree (the test machine by its {block['fit']} side)")
 
-    # Controls
-    # The 50% rule is for machines that are asked about; training balance is reported.
-    for name, seq, _, _ in block["tests"]:
-        a = sum(x for _, x in flat(seq))
-        assert 2 * a == len(flat(seq)), f"{name}: {a} active of {len(flat(seq))}"
-    print("  every test machine's screens: half active, half idle")
+    # Balance
+    assert 2 * sum(a for _, a in test_seq) == len(test_seq)
+    print(f"  {test}: half of what it shows before the questions is active; of the outcomes, "
+          f"{sum(outcomes.values())} of {len(asked)}")
+    done = [a for _, seq in block["training"] for _, a in seq]
     print("  training machines, active/idle:", "  ".join(
-        f"{n} {sum(x for _, x in flat(sq))}/{sum(not x for _, x in flat(sq))}" for n, sq in block["training"]))
+        f"{n} {sum(x for _, x in sq)}/{sum(not x for _, x in sq)}" for n, sq in block["training"]),
+        f"  (all: {sum(done)}/{len(done) - sum(done)})")
     history = {e: [0, 0] for e in block["elements"]}
     for _, seq in block["training"]:
-        for b, a in flat(seq):
+        for b, a in seq:
             history[b][0 if a else 1] += 1
-    for name, seq, asked, _ in block["tests"]:
-        shown = {b for b, _ in flat(seq)}
-        assert not shown & set(asked), f"{name} shows an element it asks about"
-    asked_all = {e for _, _, asked, _ in block["tests"] for e in asked}
-    ref_cls, ref_neg = next((c, n) for label, c, n in MODELS if label == REFERENCE)
-    ref = predictions(block, block["tests"], ref_neg, ref_cls)
-    for name, _, asked, _ in block["tests"]:
-        for e in asked:
-            a, r = history[e]
-            assert a + r > 0, f"{nm[e]} never seen before it's asked"
-            if a != r:  # allowed only if the history leans against the prediction
-                assert (a > r and ref[name][e] == "rej") or (r > a and ref[name][e] == "acc"), \
-                    f"{nm[e]} history {a}/{r} leans toward the prediction ({ref[name][e]})"
-                print(f"  {nm[e]}: history {a} active / {r} idle leans against the prediction ({ref[name][e]}), as intended")
-    print("  every asked element: balanced, or leaning against the prediction; never shown on a test machine")
-    for _, seq, _, _ in block["tests"]:
-        for b, a in flat(seq):
-            history[b][0 if a else 1] += 1
-    print("  all screens, per element:", "  ".join(f"{nm[e]} {a}/{r}" for e, (a, r) in history.items()))
-    print("  all screens, per group:  ", "  ".join(
-        f"{names(g)}: {sum(history[e][0] for e in g)}/{sum(history[e][1] for e in g)}" for g in block["halves"]))
-    out_tally = {e: [0, 0] for e in asked_all}
-    for _, _, asked, truth in block["tests"]:
-        for e in asked:
-            out_tally[e][0 if e in truth else 1] += 1
-    print("  revealed outcomes, per asked element:", "  ".join(f"{nm[e]} {a} active/{r} idle" for e, (a, r) in out_tally.items()))
-    print(f"  size: {len(block['elements'])} elements, {len(block['training']) + len(block['tests'])} machines, "
-          f"{sum(len(a) for _, _, a, _ in block['tests'])} questions\n")
+    for e in asked:
+        a, r = history[e]
+        assert a + r > 0, f"{nm[e]} never seen before it's asked"
+        if a != r:  # allowed only if the history leans against the prediction
+            assert (a > r and tree[e] == "rej") or (r > a and tree[e] == "acc"), \
+                f"{nm[e]} history {a}/{r} leans toward the prediction ({tree[e]})"
+            print(f"  {nm[e]}: history {a} active / {r} idle leans against the prediction ({WORDS[tree[e]]}), as intended")
+    print("  every asked element: as often active as idle before, or leaning against the prediction")
+    latest = {b: a for _, b, a in results(block)}
+    assert not any(latest[e] == tree_active(block) for e in asked if block["kinds"][e] == "critical"), \
+        "the latest result of a critical element gives the right answer"
+    print("  training, per element (active/idle):", "  ".join(f"{nm[e]} {a}/{r}" for e, (a, r) in history.items()))
+    print(f"  size: {len(block['elements'])} elements, {len(block['training']) + 1} machines, "
+          f"{len(results(block))} results on {len(screen_list(block))} screens, {len(asked)} questions\n")
 
 
 def check_practice():
     print("== Practice (flat)")
-    order = PRACTICE["order"]
-    shown = {}
-    for m, run in order:
-        shown.setdefault(m, []).extend(run)
-    assert {m: sorted(s) for m, s in shown.items()} == {m: sorted(s) for m, s in PRACTICE["machines"]}, \
-        "the practice order doesn't show exactly the machines' results"
-    assert all(a[0] != b[0] for a, b in zip(order, order[1:])) and len(order) > len(PRACTICE["machines"]), \
-        "the practice machines take turns"
-    first = order[0][1]
-    assert len(first) >= 2 and first[0][1] and not first[1][1], "Exp 1's first tooltips: an active result, then an idle one"
-    print("  order: " + " | ".join(f"{m}: " + " ".join(f"{b}{'+' if a else '-'}" for b, a in run) for m, run in order))
-    sets = [{b for b, _ in seq} for _, seq in PRACTICE["machines"]]
+    order = PRACTICE["order"].split()
+    assert sorted(order) == sorted(n + s for n, _ in PRACTICE["training"] for s in "+-"), "each machine's two cells, once each"
+    assert all(a[:-1] != b[:-1] for a, b in zip(order, order[1:])), "the practice machines take turns"
+    assert order[0][-1] == "+" and order[1][-1] == "-", "Exp 1's first tooltips: an active screen, then an idle one"
+    print("  screens: " + " | ".join(f"{m} {'accepts' if cell[0][1] else 'rejects'} {' '.join(b for b, _ in cell)}"
+                                     for m, cell in screen_list(PRACTICE)))
+    sets = [{b for b, _ in seq} for _, seq in PRACTICE["training"]]
     assert not sets[0] & sets[1], "practice machines must test separate elements (otherwise they cross or nest)"
     groups = []
-    for name, seq in PRACTICE["machines"]:
+    for name, seq in PRACTICE["training"]:
         assert 2 * sum(a for _, a in seq) == len(seq)
         groups += [{b for b, a in seq if a}, {b for b, a in seq if not a}]
         print(f"  {name}: " + " ".join(f"{b}{'+' if a else '-'}" for b, a in seq))
@@ -466,12 +572,8 @@ def check_practice():
 
 
 if __name__ == "__main__":
-    check(HIERARCHY)
-    check(OVERLAP)
+    for b in BLOCKS:
+        check(b)
     check_practice()
-    machines = len(PRACTICE["machines"]) + 1 + sum(len(b["training"]) + len(b["tests"]) for b in (HIERARCHY, OVERLAP))
-    families = len(HIERARCHY["elements"]) + len(OVERLAP["elements"])
-    assert families <= 20, f"the blocks need {families} symbol families; there are 20"
-    print(f"machines in the session: {machines} of 12; symbol families: {len(HIERARCHY['elements'])} (hierarchy) + "
-          f"{len(OVERLAP['elements'])} (overlap) = {families} of 20, none in both blocks; "
-          "the practice reuses families with other symbols")
+    machines = len(PRACTICE["training"]) + 1 + sum(len(b["training"]) + 1 for b in BLOCKS)
+    print(f"machines in the session: {machines} of 18; elements: {' + '.join(str(len(b['elements'])) for b in BLOCKS)} + 8 (practice) of 80 symbols")

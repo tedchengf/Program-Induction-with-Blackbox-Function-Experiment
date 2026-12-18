@@ -6,9 +6,9 @@
   <title>Hierarchy Learning Experiment</title>
   <link rel="stylesheet" href="css/experiment.css">
   <!-- ?v= gets browsers past any older cached copy; bump it if that bites again -->
-  <link rel="stylesheet" href="css/element-palette.css?v=20261210g">
-  <link rel="stylesheet" href="css/exp2.css?v=20261210g">
-  <link rel="stylesheet" href="css/exp2-report.css?v=20261210g">
+  <link rel="stylesheet" href="css/element-palette.css?v=20261217s">
+  <link rel="stylesheet" href="css/exp2.css?v=20261217s">
+  <link rel="stylesheet" href="css/exp2-report.css?v=20261217s">
 </head>
 <body>
   <!-- Introduction overlay (covers everything until dismissed) -->
@@ -128,19 +128,20 @@
 
   <!-- Override engine defaults before loading it -->
   <script>
-    // ?config=<name> loads data/blocks-config-<name>.json (e.g. exp2c-overlap); default Exp 2b.
+    // ?config=<name> loads data/blocks-config-<name>.json (e.g. exp2c, exp2-conjunctive); default
+    // Exp 2b. ?test=1 is test mode (testMode in experiment2.js).
     (function pickConfig(name) {
       window.CONFIG_PATH = /^[\w-]+$/.test(name ?? "") ? `data/blocks-config-${name}.json` : "data/blocks-config-exp2b.json";
     })(new URLSearchParams(location.search).get("config"));
     window.__EXP_RUNNER_OVERRIDE__ = true;
   </script>
-  <script src="js/experiment2.js?v=20261210g"></script>
-  <script src="js/element-palette.js?v=20261210g"></script>
-  <script src="js/exp2-set-highlight.js?v=20261210g"></script>
-  <script src="js/exp2-sorter.js?v=20261210g"></script>
-  <script src="js/exp2-guide.js?v=20261210g"></script>
-  <script src="js/exp2-practice.js?v=20261210g"></script>
-  <script src="js/exp2-report.js?v=20261210g"></script>
-  <script src="js/exp2-runner.js?v=20261210g"></script>
+  <script src="js/experiment2.js?v=20261217s"></script>
+  <script src="js/element-palette.js?v=20261217s"></script>
+  <script src="js/exp2-set-highlight.js?v=20261217s"></script>
+  <script src="js/exp2-sorter.js?v=20261217s"></script>
+  <script src="js/exp2-guide.js?v=20261217s"></script>
+  <script src="js/exp2-practice.js?v=20261217s"></script>
+  <script src="js/exp2-report.js?v=20261217s"></script>
+  <script src="js/exp2-runner.js?v=20261217s"></script>
 </body>
 </html>

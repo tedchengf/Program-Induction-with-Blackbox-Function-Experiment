@@ -159,6 +159,76 @@ body {
   max-width: 100%;
 }
 
+/* A list of results to scroll (Exp 2c): the machine on the left, what happened on the
+   right. exp2-runner.js (fitList) sets --obs-zoom. */
+#machine-canvas.obs-list {
+  --machine-caption-margin-top: 0;
+  --machine-caption-font-size: 2.6rem;
+  --machine-caption-inline-img-size: 60px;
+}
+#machine-canvas.obs-list #machine-rows-wrapper {
+  gap: 10px;
+  padding-block: 12px;
+  overflow: clip;  /* the machine PNGs' empty margins would add a few pixels of scrolling */
+}
+#machine-canvas.obs-list .machine-row {
+  flex-direction: row;
+  justify-content: center;
+  gap: 0;
+  width: max-content;
+  padding-block: 55px;  /* the machine PNG overflows its strip */
+}
+#machine-canvas.obs-list .machine-row-strip {
+  width: 720px;
+}
+#machine-canvas.obs-list .machine-row-caption {
+  width: 560px;
+  min-height: 0;
+  margin: 0 0 0 70px;
+  text-align: left;
+}
+#machine-canvas.obs-list .caption-elem-chip {
+  --caption-chip-img-size: 52px;
+}
+/* The list scrolls between two bars: the line under the banner, and this one */
+#machine-canvas.obs-list + #trial-bottom.no-divider {
+  border-top-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* The page before a prediction: which one it is, between the two bars */
+#machine-canvas .cover-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #0b1324;
+  font-size: 2.4rem;
+  font-weight: 700;
+}
+#trial-bottom {
+  position: relative;
+}
+#list-more {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(11, 19, 36);
+  color: #fff;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+#list-more[hidden] {
+  display: none;
+}
+
 /* ── 3. Sorting table (exp2-sorter.js) ───────────────────── */
 
 /* Keep the machine screen clear of the closed drawer's handle. */
@@ -530,6 +600,18 @@ body.sort-active * {
 /* The engine's running tally; each outcome already says correct or incorrect. */
 #score-display {
   display: none;
+}
+/* ?test=1 */
+#test-mode-tag {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(255, 214, 92);
+  color: rgb(11, 19, 36);
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 #trial-focus {
   margin-top: 2px;
@@ -1075,4 +1157,52 @@ body.exp2-interlude #experiment-container {
   border-color: #334155;
   color: #fff;
   box-shadow: 0 0 0 4px rgba(51, 65, 85, 0.16);
+}
+
+/* The page before a part (user, 2026-12-17): its machines, each with its receptacle placed as
+   on the trial screens (machine-row--two-cols: the receptacle starts 931 machine pixels
+   right of the machine, centred on the shaft), cropped to the drawing; greyed out like a
+   question, so none reads as active or idle. Then its elements with their letters. */
+.part-machines {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 168px));
+  justify-content: center;
+  gap: 10px 18px;
+  margin: 12px 0 16px;
+}
+.part-machine {
+  position: relative;
+  aspect-ratio: 1169 / 564;  /* machine pixels 90-1259 across, 70-634 down */
+  overflow: hidden;
+}
+.part-machine img {
+  position: absolute;
+  max-width: none;
+  filter: grayscale(1) opacity(0.85);
+  pointer-events: none;
+}
+.part-machine .pm-machine { left: -7.699%; top: -12.411%; width: 90.334%; }
+.part-machine .pm-res { left: 71.942%; top: 18.972%; width: 28.058%; }
+.part-elements {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: 0 0 6px;
+}
+.part-element {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.part-element img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+.part-element span {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #1e293b;
 }

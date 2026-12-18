@@ -14,8 +14,9 @@
  * their own screens; with randomization.shuffleTestMachines they come in a
  * random order per subject (logged as _block.testOrder).
  *
- * Probe trials (type "probe") show their outcome after the answer. With
- * debug.showProbeSummary, the end screen lists each probe response next to the
+ * Probe trials (type "probe") show their outcome after the answer, or, with
+ * "outcomes": "atEnd" on the block (Exp 2c, 2026-12-17), one by one after the last
+ * prediction. With debug.showProbeSummary, the end screen lists each probe response next to the
  * join/refine model's prediction (for piloting only — turn it off for real
  * participants).
  *
@@ -23,7 +24,11 @@
  * main-task pages → blocks, each with its feedback question → done. No consent or
  * debriefing yet.
  *
- * Separate parts (Exp 2c, config exp2c): when every block has its own elements,
+ * ?test=1 (2026-12-17) is the engine's test mode (testMode in experiment2.js): it opens
+ * on the first block with nothing drawn at random and only the same-behaviour checks.
+ * The header shows a tag and the session file says testMode.
+ *
+ * Separate parts (the first Exp 2c): when every block has its own elements,
  * randomization.shuffleBlocks puts them in random order, and each is a part: the
  * History, the Workbench and the element list start empty, the part ends with its
  * own feedback question, and the Workbench at its end is kept (blocks[].workbenchAtEnd).
@@ -51,6 +56,7 @@
   const skipIntro       = debug.skipIntro       ?? false;
   const skipTransitions = debug.skipTransitions ?? false;
   const { practice } = resolved;
+  const nextBtn = document.getElementById("next-trial-btn");
   const practiceFirst = Boolean(practice) && !debug.skipPractice
     && !new URLSearchParams(location.search).has("skipPractice");
 
@@ -67,6 +73,19 @@
   const practicePredict = practiceFirst && practiceStage("predict").length > 0;
   const hasAttention = practiceAttention || resolved.blocks.some((b) => b.some(isAttention));
   const practiceSort = Boolean(practice?.sortTask);
+  // "outcomes": "atEnd": the instructions say when the outcomes come.
+  // ... or, with "screens": "list" (Exp 2c, 2026-12-17), a whole History cell per screen,
+  // as a list to scroll.
+  const asList = Boolean(resolved.screensAsList);
+  const outcomesLater = resolved.blocks.some((b) => b.some((t) => t._trialType === "outcome"));
+  // The bonus (Exp 2c, 2026-12-17): enough right predictions in the main task.
+  const { bonus } = resolved;
+  const nPredictions = resolved.blocks.flat().filter((t) => t._trialType === "probe").length;
+  // Which kinds of attention check there are: about one result, about a pair (Exp 2c has
+  // only pairs since 2026-12-17).
+  const allChecks = [...resolved.blocks.flat(), ...(practice?.trials ?? [])].filter(isAttention);
+  const pairsOnly = allChecks.length > 0 && allChecks.every((t) => t._checkKind === "same");
+  const nChecks = Math.max(0, ...resolved.blocks.map((b) => b.filter(isAttention).length));
   // Exp 2b shows several results of one machine per screen; Exp 2c one result per screen.
   const multiScreens = [...resolved.blocks.flat(), ...(practice?.trials ?? [])]
     .some((t) => t._trialType === "observation" && (t.specs?.length ?? 0) > 1);
@@ -92,12 +111,19 @@
       [order[i], order[j]] = [order[j], order[i]];
     }
   }
+  if (debug.testMode) {
+    const tag = Object.assign(document.createElement("div"), { id: "test-mode-tag", textContent: "Test mode" });
+    document.getElementById("trial-header").append(tag);
+  }
   console.log("[exp2] block order:", order.map((i) => resolved.blockConditions[i] ?? i).join(" → "));
 
   // Blocks with their own elements (Exp 2c) are separate parts: each starts with an
   // empty Workbench and ends with its own feedback question.
   const elemSet = (idx) => new Set(Object.values(resolved.roleToElementIdPerBlock[idx] ?? {}).map(String));
-  const newElements = (pos) => pos > 0 && ![...elemSet(order[pos])].some((id) => elemSet(order[pos - 1]).has(id));
+  const sharesWithLast = (pos) => pos > 0 && [...elemSet(order[pos])].some((id) => elemSet(order[pos - 1]).has(id));
+  // A block that draws its own elements is a part of its own even when it shares a few with
+  // the last (Exp 2c, user 2026-12-17: parts may share elements, never machines).
+  const newElements = (pos) => pos > 0 && (resolved.partsOwnElements || !sharesWithLast(pos));
   const separateParts = order.length > 1 && order.every((_, pos) => pos === 0 || newElements(pos));
   const nParts = order.length;
   const workbenchAtEnd = [];  // per position: the Workbench when that block ended
@@ -114,11 +140,10 @@
     const isPrediction = entry.trialType === "probe" || entry.trialType === "prediction";
     if (isPrediction) showOutcome(entry);
     if (entry.trialType === "attention_check" && entry.attentionPassed) showCheckOutcome(entry);
-    // A result on screen (a prediction's outcome, a correct attention check): the
-    // workbench steps aside so the machine shows (user, 2026-12-10). Logged as a
+    // Every submitted prediction or attention check, right or wrong, retracts the
+    // workbench, so what comes next shows (user, 2026-12-10 and 2026-12-17). Logged as a
     // slide "by page".
-    const resultShown = (isPrediction && entry.specs?.[0]?.states?.[0]) || entry.attentionPassed;
-    if (resultShown && SortTable.isOpen()) SortTable.close();
+    if ((isPrediction || entry.trialType === "attention_check") && SortTable.isOpen()) SortTable.close();
     log.push(entry);
     // TODO: POST to /api/trial when backend endpoint is ready for Exp 2
     const items = entry._meta?.items;
@@ -191,6 +216,7 @@
   function fitCanvas() {
     const rows = canvasEl.querySelectorAll(".machine-row");
     if (!rows.length) return;
+    if (canvasEl.classList.contains("obs-list")) { fitList(rows); return; }
     const multi = canvasEl.classList.contains("multi-obs");
     const cols = multi && rows.length > 1 ? 2 : 1;
     const nRows = Math.ceil(rows.length / cols);
@@ -206,6 +232,52 @@
     canvasEl.style.setProperty("--obs-zoom", zoom.toFixed(3));
   }
   window.addEventListener("resize", fitCanvas);
+
+  /**
+   * A list of results, scrolled between the banner and the bar with the button. The
+   * machines are the same size on every list: small enough for four to fit, big enough to
+   * read (user, 2026-12-17), and a longer list shows part of the fifth, so it is plain
+   * that it goes on. Until the last row has been on screen the button waits, and a note
+   * beside it says how many results are still below.
+   */
+  function fitList(rows) {
+    canvasEl.style.setProperty("--obs-zoom", "1");
+    const natural = rows[0].getBoundingClientRect();
+    const gap = 10, pad = 24;
+    const forRows = (n) => (canvasEl.clientHeight - pad - gap * Math.ceil(n - 1)) / (n * natural.height);
+    const [SMALLEST, LARGEST, ROWS] = [0.36, 0.5, 4.4];
+    const size = Math.min(LARGEST, (canvasEl.clientWidth - pad) / natural.width, Math.max(SMALLEST, forRows(ROWS)));
+    // A list that only just doesn't fit is made to fit.
+    const fitAll = forRows(rows.length);
+    const fits = fitAll >= size * 0.93;
+    const zoom = fits ? Math.min(size, fitAll) : size;
+    canvasEl.style.setProperty("--obs-zoom", zoom.toFixed(3));
+    // Meant to fit: take off the last few pixels the estimate misses.
+    if (fits && canvasEl.scrollHeight > canvasEl.clientHeight) {
+      canvasEl.style.setProperty("--obs-zoom", (zoom * (canvasEl.clientHeight - 4) / canvasEl.scrollHeight).toFixed(3));
+    }
+    watchList();
+  }
+
+  const moreBtn = Object.assign(document.createElement("button"), { id: "list-more", type: "button", hidden: true });
+  document.getElementById("trial-bottom").append(moreBtn);
+  let listSeen = true;  // the whole list has been on screen (or this isn't a list)
+
+  function watchList() {
+    if (!canvasEl.classList.contains("obs-list")) return;
+    const bottom = canvasEl.getBoundingClientRect().bottom;
+    const below = [...canvasEl.querySelectorAll(".machine-row")]
+      .filter((row) => row.getBoundingClientRect().bottom > bottom + 12).length;
+    if (!below) listSeen = true;
+    nextBtn.disabled = !listSeen;
+    moreBtn.hidden = listSeen;
+    moreBtn.textContent = `Scroll down: ${below} more result${below === 1 ? "" : "s"}`;
+  }
+  canvasEl.addEventListener("scroll", watchList);
+  moreBtn.addEventListener("click", () => {
+    if (SortTable.isOpen()) SortTable.close();  // it covers the list
+    canvasEl.scrollBy({ top: canvasEl.clientHeight * 0.8, behavior: "smooth" });
+  });
 
   const palette = ElementPalette.create(document.getElementById("sort-palette"), {
     title: "Elements so far",
@@ -274,6 +346,15 @@
     fitCanvas();  // the reveal's extra caption line makes the row taller
   }
 
+  /** An outcome screen (a prediction's outcome, held back until the last one was answered). */
+  function showLaterOutcome(trial) {
+    const ok = Boolean(trial._question._predictionCorrect);
+    const note = focusNote(ok ? "Your prediction was correct." : "Your prediction was incorrect.");
+    note.classList.add("trial-outcome", ok ? "is-correct" : "is-incorrect");
+    focusEl.append(note);
+    if (SortTable.isOpen()) SortTable.close();  // a result is on screen: the machine should show
+  }
+
   /** A correct attention check, said in the banner as a prediction's outcome is. */
   function showCheckOutcome(entry) {
     const state = entry.specs?.[0]?.states?.[0];
@@ -320,8 +401,16 @@
     }
     addToPalette(trial);
     showFocus(trial);
+    if (trial._trialType === "outcome") showLaterOutcome(trial);
+    // "Prediction 1 of 3" stands where an open workbench would cover it.
+    if (trial._trialType === "cover" && SortTable.isOpen()) SortTable.close();
     canvasEl.classList.add("fit-rows");
-    canvasEl.classList.toggle("multi-obs", trial.type !== "question" && (trial.specs?.length ?? 0) > 1);
+    const several = trial.type !== "question" && (trial.specs?.length ?? 0) > 1;
+    canvasEl.classList.toggle("multi-obs", several && !asList);
+    canvasEl.classList.toggle("obs-list", several && asList);
+    listSeen = !(several && asList);
+    moreBtn.hidden = true;
+    canvasEl.scrollTop = 0;
     fitCanvas();
     markLedger(trial.question?.machine ?? trial.specs?.[0]?.machines?.[0]);
     trialSeq++;
@@ -400,25 +489,28 @@
      and there is no correct arrangement to build.</p>`;
 
   // How many wrong answers end the session, from the limit in force.
+  // Short (user, 2026-12-17: fewer words in the introduction).
   const failRule = !Number.isFinite(failLimit)
-    ? "If you answer one wrong, you'll be asked to look it up in the History and try again."
+    ? "After a wrong answer you look it up in the History and try again."
     : failLimit === 0
       ? "A wrong answer <strong>ends the session early</strong>."
-      : `You can afford <strong>${word(failLimit)}</strong> wrong answer${failLimit === 1 ? "" : "s"}: you'll be
-         warned and asked to try again. The <strong>${ORDINALS[failLimit] ?? `${failLimit + 1}th`}</strong> wrong
-         answer, on a retry or on any later check, <strong>ends the session early</strong>.`;
+      : `After a wrong answer you try again; the <strong>${ORDINALS[failLimit] ?? `${failLimit + 1}th`}</strong> wrong
+         answer, retries included, <strong>ends the session early</strong>.`;
 
   // The interface preview uses a machine and an element this session never
   // shows, so the example result can't contradict (or give away) a real one.
   function previewPair() {
     const shown = [...resolved.machineNamesPerBlock.flat(), ...(practice?.machines ?? [])];
-    const machine = Array.from({ length: 12 }, (_, i) => `m${i + 1}`).find((m) => !shown.includes(m)) ?? shown[0];
-    const families = new Set([
+    const machine = (resolved.machinePool ?? []).map((id) => `m${id}`).find((m) => !shown.includes(m)) ?? shown[0];
+    const ids = new Set([
       ...resolved.roleToElementIdPerBlock.flatMap((map) => Object.values(map)),
       ...Object.values(practice?.roleToElem ?? {}),
-    ].map((id) => String(id).replace(/\d+$/, "")));
-    const family = [..."ABCDEFGHIJKLMNOPQRST"].find((f) => !families.has(f)) ?? "A";
-    return { machine, elem: `${family}1` };
+    ].map((id) => String(id).toUpperCase()));
+    const families = new Set([...ids].map((id) => id.replace(/\d+$/, "")));
+    // A symbol from a family the session doesn't use; if it uses all 20, one it doesn't show.
+    const all = [..."ABCDEFGHIJKLMNOPQRST"].flatMap((f) => [1, 2, 3, 4].map((v) => `${f}${v}`));
+    const elem = all.find((id) => !families.has(id[0])) ?? all.find((id) => !ids.has(id)) ?? "A1";
+    return { machine, elem };
   }
   const preview = previewPair();
 
@@ -433,8 +525,10 @@
   function practiceExample() {
     const first = practiceStage("watch")[0]?.specs?.[0]?.machines?.[0];
     if (!first) return "";
-    const by = (state) => practiceStage("watch").filter((t) => t.specs[0].machines[0] === first && t.specs[0].states[0] === state)
-      .map((t) => t.specs[0].elems[0]);
+    const label = (id) => practice.labels?.[String(id).toUpperCase()] ?? String(id);
+    const by = (state) => practiceStage("watch").flatMap((t) => t.specs)
+      .filter((s) => s.machines[0] === first && s.states[0] === state)
+      .map((s) => s.elems[0]).sort((a, b) => byLabel(label(a), label(b)));
     const [act, idl] = [by("a"), by("r")];
     if (act.length < 2 || idl.length < 2) return "";
     return `<p>For example, in the practice, <strong>${Experiment.machineDisplayName(first)}</strong> activated with
@@ -442,41 +536,24 @@
       another.</p>`;
   }
 
+  // Short (user, 2026-12-17: fewer words; what the practice shows in place is left to it).
   const welcomePage =
     `<h2>Welcome, Investigator</h2>
-     <p>Your team has recently uncovered a cache of <strong>alien artifacts</strong> at a
-     remote excavation site. Among them are a number of <strong>machines</strong> of unknown
-     origin — and a large collection of small objects your team calls
-     <strong>elements</strong>, each bearing a unique geometric symbol.</p>
-     <p>Early testing revealed something remarkable. When the <em>right</em> element is
-     placed inside a machine, it springs to life —
-     <span class="intro-highlight hl-orange">glowing orange</span> and producing a powerful
-     new artifact your team has dubbed the ${EI(20)} <strong>Energy element</strong>.
-     A single Energy element can keep an entire outpost running for days.</p>
-     <p>When the <em>wrong</em> element is used, the machine stays
-     <span class="intro-highlight hl-blue">cold and idle</span> — no glow, no output,
-     nothing produced. The machines behave consistently: once a machine responds a
-     particular way to an element, it <em>always</em> will.</p>
-     <p>Your mission: <strong>figure out which elements activate each machine</strong> —
-     and which don't.</p>`;
+     <p>Your team has found a cache of <strong>alien machines</strong>, and small objects called
+     <strong>elements</strong>, each with its own symbol.</p>
+     <p>With the right element, a machine <span class="intro-highlight hl-orange">activates</span>
+     and makes an ${EI(20)} <strong>Energy element</strong>. With the wrong one, it stays
+     <span class="intro-highlight hl-blue">idle</span>. A machine always responds the same way to
+     the same element.</p>
+     <p>Your mission: <strong>figure out which elements activate each machine</strong>.</p>`;
 
   const assignmentPage =
     `<h2>Your Assignment</h2>
-     <p>The team has a fresh batch of <strong>previously untested elements</strong> and a
-     new set of machines. You've been brought in as a specialist investigator to make
-     sense of the results. Your job:</p>
-     <ul>
-       <li><strong>Observe</strong> how the machines respond to different elements${multiScreens ? "" : ", one test at a time"}.
-       Every result is kept in a record on the left of the screen.</li>
-       <li><strong>Work out the types</strong> of elements: which elements behave alike.</li>
-       <li><strong>Predict</strong> — based on what you've observed — how a machine will
-       respond to an element it hasn't been tested with. The true outcome is always
-       revealed after you respond.</li>
-       ${hasAttention ? `<li><strong>Recall</strong> what you've observed accurately when asked — the team needs
-       reliable records. These questions are <strong>attention checks</strong>.</li>` : ""}
-     </ul>
-     ${practiceFirst ? `<p>You'll learn each of these with a short <strong>practice</strong> before the real
-     investigation begins.</p>` : ""}`;
+     <p>You'll watch the team test machines with elements, then <strong>predict</strong> how a
+     machine responds to an element it hasn't been tested with.${hasAttention ? ` Along the way,
+     <strong>attention checks</strong> ask about what you've seen.` : ""}</p>
+     ${practiceFirst ? `<p>A short <strong>practice</strong> shows you how it all works. Its machines and
+     elements don't appear again later.</p>` : ""}`;
 
   const interfacePage =
     `<h2>The Interface</h2>
@@ -485,7 +562,7 @@
      <p>The main area on the right shows the current trial: the machine on the left, the
      element placed on top of it, and the output module on the right (which receives the
      ${EI(18)} Energy element when the machine activates). ${multiScreens
-    ? "A screen often shows the same machine with several elements at once. The line at the top of the screen sums up what happened."
+    ? `A screen often shows the same machine with several elements${asList ? ", one below the other: scroll down to see them all" : " at once"}. The line at the top of the screen sums up what happened.`
     : "Each screen shows one test: one machine with one element. A caption beneath, and the line at the top of the screen, describe the outcome."}</p>
      ${canvasPreview(preview.machine, "a", { elem: preview.elem, token: ENERGY_ELEM_ID })}
      <h3>Left — the History</h3>
@@ -522,24 +599,28 @@
   // each kind in place (user, 2026-12-10: less text, explain things in context).
   const attentionPage = practiceAttention
     ? `<h2>Attention Checks</h2>
-     <p><strong>Attention checks</strong> ask about results you've <em>already seen</em>, so the
-     answer is always in your History on the left. There are two kinds: three practice checks
-     show you both.</p>
+     ${pairsOnly
+    ? `<p><strong>Attention checks</strong> show you two elements and ask whether they have behaved the
+     same way on every machine so far. The answer is always in your History on the left. Let's
+     practice with ${word(practiceStage("attention").length)}.</p>`
+    : `<p><strong>Attention checks</strong> ask about results you've <em>already seen</em>, so the
+     answer is always in your History on the left. There are two kinds: ${word(practiceStage("attention").length)} practice checks
+     show you both.</p>`}
      <div class="intro-callout callout-gray">
-       In the real experiment there are five attention checks in each part. ${failRule}
+       In the real experiment there are ${word(nChecks)} attention checks${separateParts ? " in each part" : ""}. ${failRule}
      </div>`
     : `<h2>Attention Checks</h2>
      <p><strong>Attention Checks</strong> verify that you were paying close attention to
-     the observations. There are two kinds. Both ask about what you have <em>already seen</em>,
-     so the answer is in your History on the left.</p>
-     <h3>Did this machine activate?</h3>
+     the observations. They ask about what you have <em>already seen</em>, so the answer is in
+     your History on the left.</p>
+     ${pairsOnly ? "" : `<h3>Did this machine activate?</h3>
      <p>The first kind asks about one result: did this machine activate or stay idle with this
      element? The machine appears <strong>greyed out</strong>. Click
      <span class="intro-highlight hl-orange">Active</span> if the machine activated with that
      element, or <span class="intro-highlight hl-blue">Idle</span> if it stayed idle.</p>
      ${binaryPreview}
-     <h3>Did these two elements behave the same way?</h3>
-     <p>The second kind shows two elements and asks whether they have behaved the same way on
+     <h3>Did these two elements behave the same way?</h3>`}
+     <p>${pairsOnly ? "Each one" : "The second kind"} shows two elements and asks whether they have behaved the same way on
      every machine so far. Click <strong>Yes</strong> if each machine did the same thing with
      both of them, or <strong>No</strong> if some machine treated them differently. Hover over
      each element to find its entries in the History.</p>
@@ -548,7 +629,7 @@
        <button class="binary-btn binary-btn--reject" type="button" disabled>No</button>
      </div>
      <div class="intro-callout callout-gray">
-       In the real experiment there are five attention checks in each part. ${failRule}
+       In the real experiment there are ${word(nChecks)} attention checks${separateParts ? " in each part" : ""}. ${failRule}
      </div>`;
 
   // Item 1 (user, 2026-12-10): elements of a type behave identically, and types can
@@ -557,17 +638,13 @@
   // Short (user, 2026-12-10): the tour then shows the Workbench in place.
   const typesPage =
     `<h2>Types of Elements</h2>
-     <p>Elements don't activate machines at random. Each element belongs to a
-     <strong>type</strong>, and elements of the same type <strong>behave identically</strong>: if a
-     machine activates with one, it activates with the others.</p>
-     <p>Types can also belong to a <strong>bigger type</strong>: on some machines, all of its
-     elements behave identically too.</p>
+     <p>Elements come in <strong>types</strong>: elements of the same type <strong>behave
+     identically</strong>.</p>
      ${practiceFirst ? practiceExample() : ""}
      ${practiceFirst
-    ? `<p>Next, a short tour of your <strong>Workbench</strong>: a way to organize your observations
-       into types.</p>`
-    : `<p>Your <strong>Workbench</strong> is a way to organize your observations into types.</p>`}
-     ${TOOL_NOTE}`;
+    ? `<p>Next, a short tour of your <strong>Workbench</strong>, where you can sort elements into types.
+       It isn't scored.</p>`
+    : `<p>Your <strong>Workbench</strong> is where you can sort elements into types.</p>${TOOL_NOTE}`}`;
 
   // Without the practice, this page is all the workbench instruction there is.
   const workbenchPage =
@@ -594,12 +671,9 @@
   // With prediction practice the page is two sentences: the tooltips on the first
   // practice prediction explain the screen and the scale in place.
   const predictionPage = practicePredict
-    ? `<h2>Types and Predictions</h2>
-     <p>Knowing the types helps you <strong>predict</strong> how a machine will respond to an
-     element it hasn't been tested with.</p>
-     <p>Your Workbench will now show the <strong>types of the practice elements</strong>, one box per
-     type. Then you'll use them for ${word(practiceStage("predict").filter((t) => t._trialType === "prediction").length)}
-     practice predictions.</p>`
+    ? `<h2>Predictions</h2>
+     <p>Next, ${word(practiceStage("predict").filter((t) => t._trialType === "prediction").length)} practice
+     <strong>predictions</strong>. Your Workbench will show the practice's types to help you.</p>`
     : `<h2>Types and Predictions</h2>
      <p>Knowing the types helps you predict how a machine will respond to an element it
      hasn't been tested with: if a machine activated with one element of a type, it will
@@ -609,8 +683,9 @@
      The machine appears <strong>greyed out</strong> — its response is not yet known. Use what
      you've observed to judge how likely it is that this machine will activate with this
      element.</p>
-     <p>Respond using the 4-point scale — then press Continue to reveal the outcome. The
-     result is added to the History like any other.</p>
+     <p>Respond using the 4-point scale, then press Continue. ${outcomesLater
+    ? "The outcomes are shown after your last prediction, and added to the History like any other result."
+    : "The outcome is then shown, and added to the History like any other result."}</p>
      ${scalePreview}`;
 
   // After the prediction practice (user, 2026-12-10): types can interact and combine, so
@@ -619,8 +694,11 @@
     `<h2>Types Can Combine</h2>
      <p>In the practice, each type behaved on its own. In the real investigation, types
      sometimes <strong>combine</strong> into a bigger type: some machines treat them as one,
-     others tell them apart.</p>
-     <p>So it's harder: <strong>think carefully</strong> before you predict.</p>`;
+     others tell them apart. So <strong>think carefully</strong> before you predict.</p>`;
+  // With practice checks, their tooltips explain them: one line leads in (user, 2026-12-17).
+  const combineAndChecks = practiceAttention
+    ? `${combinePage}<p>Next, ${word(practiceStage("attention").length)} practice <strong>attention checks</strong>.</p>`
+    : combinePage;
 
   // The second point is the lesson the main task is about, said on purpose: types can
   // act as one bigger type on a machine. A flat practice doesn't show it, so it is only
@@ -630,39 +708,58 @@
     && PracticeSort.anyMachineJoins(PracticeSort.groups(practiceBeh), practiceBeh, practice.machines);
   // One page (user, 2026-12-10: less text): what changes, the two points about types,
   // the Workbench as a tool, and the attention rule.
+  const nChecksAll = resolved.blocks.reduce((n, b) => n + b.filter(isAttention).length, 0);
   const mainPages = [
     `<h2>The Real Investigation</h2>
-     <p>Excellent work — you've completed the practice.
-     ${separateParts
-    ? `The investigation has <strong>${word(nParts)} parts</strong>, each with <strong>new machines</strong>
-       and <strong>new elements</strong>. The History and the Workbench start empty in each part.`
-    : `The team now moves on to <strong>new machines</strong> and <strong>new elements</strong>. The
-       History and the Workbench start empty again.`}</p>
-     <p>${practiceJoins ? "Keep in mind what the practice showed:" : "Keep in mind:"}</p>
+     <p>${separateParts
+    ? `The investigation has <strong>${word(nParts)} parts</strong>. The History and the Workbench start
+       empty in each part.`
+    : "The History and the Workbench start empty again."}</p>
      <ul>
        <li>Elements of the same <strong>type</strong> behave identically.</li>
        <li>Types can combine into a <strong>bigger type</strong> on some machines.</li>
      </ul>
-     <p>Your Workbench is there throughout (the tab on the right). It's a tool for you: it
-     isn't scored, and there is no correct arrangement to build.${hasAttention ? ` ${failRule}` : ""}</p>
-     <p>${separateParts ? "Part 1 begins" : "The investigation begins"} on the next screen. Good luck, Investigator!</p>`,
+     ${bonus ? `<p>${separateParts ? `Each part ends with predictions, <strong>${word(nPredictions)} in all</strong>.`
+    : `You'll make <strong>${word(nPredictions)} predictions</strong>.`} Get at least
+     <strong>${word(bonus.minCorrect)}</strong> right and you earn a <strong>bonus</strong>.</p>` : ""}
+     ${hasAttention ? `<p>There are <strong>${word(nChecksAll)} attention checks</strong>. ${failRule}</p>` : ""}
+     <p>The Workbench (the tab on the right) isn't scored: use it however it helps.</p>`,
   ];
 
   const attentionPages = hasAttention ? [attentionPage] : [];
+  // With the practice, its tooltips show the screen, the History and the observations in
+  // place, so the pages that described them are left out (user, 2026-12-17).
   const introPages = practiceFirst
-    ? [welcomePage, assignmentPage, interfacePage, observationPage]
+    ? [welcomePage, assignmentPage]
     : [welcomePage, assignmentPage, interfacePage, observationPage, typesPage, workbenchPage, predictionPage,
       combinePage, ...attentionPages];
 
+  // A very short page before each part (user, 2026-12-17): the machines, each with its
+  // receptacle as on the trial screens (greyed, so none reads as active or idle), and the
+  // elements with their letters, in the History's alphabetical order (no types shown). From
+  // part 2 on: the parts are unrelated, so what was learned before can be forgotten.
+  function partPage(pos) {
+    const idx = order[pos];
+    const machines = resolved.machineNamesPerBlock[idx];
+    const labels = resolved.labelsPerBlock?.[idx] ?? buildLabels(resolved.roleToElementIdPerBlock[idx]);
+    const label = (id) => String(labels[id] ?? id);
+    const elems = [...new Set(Object.values(resolved.roleToElementIdPerBlock[idx]).map((id) => String(id).toUpperCase()))]
+      .sort((a, b) => label(a).localeCompare(label(b)));
+    const cols = machines.length <= 4 ? machines.length : Math.ceil(machines.length / 2);
+    return `<h2>Part ${pos + 1} of ${nParts}</h2>
+      <p>${pos > 0 ? `This part is <strong>not related</strong> to ${pos > 1 ? "the earlier parts" : "part 1"}, so you can
+        forget what you learned there. ` : ""}The machines and elements in this part:</p>
+      <div class="part-machines" style="--cols: ${cols}">${machines.map((m) =>
+        `<div class="part-machine" title="${Experiment.machineDisplayName(m)}">
+          <img class="pm-machine" src="${Experiment.machineSrc(m, "r")}" alt="${Experiment.machineDisplayName(m)}" draggable="false">
+          <img class="pm-res" src="img/res_r.png" alt="" draggable="false">
+        </div>`).join("")}</div>
+      <div class="part-elements">${elems.map((id) =>
+        `<div class="part-element"><img src="${elementSrc(id)}" alt="${label(id)}" draggable="false"><span>${label(id)}</span></div>`).join("")}</div>`;
+  }
+
   function transitionPage(pos) {
-    if (separateParts) {
-      // Toned down (user, 2026-12-10: fewer absolutes).
-      return [`<h2>Part ${pos + 1} of ${nParts}</h2>
-        <p>The team now moves on to <strong>new machines</strong> and a new set of
-        <strong>elements</strong>. The History and the Workbench are cleared for this part.</p>
-        <p>As before, the Workbench is a tool for you: use it however it helps. It isn't
-        scored.</p>`];
-    }
+    if (separateParts) return [partPage(pos)];
     const phase = phases[order[pos]];
     const firstTest = phase === "test" && phases[order[pos - 1]] !== "test";
     if (firstTest) {
@@ -679,7 +776,9 @@
 
   const revealEl = document.getElementById("sort-reveal");
   const shortName = (m) => Experiment.machineDisplayName(m).replace(/^Machine\s+/, "M");
-  const canvasElem = () => document.querySelector("#machine-canvas .machine-element-layer[data-elem-id]");
+  const canvasElems = () => [...document.querySelectorAll("#machine-canvas .machine-element-layer[data-elem-id]")]
+    .filter((el) => !/^out/i.test(el.dataset.elemId));  // not the Energy element
+  const canvasElem = () => canvasElems()[0] ?? null;
   // As in Exp 1, a moment after the screen is drawn; skipped if the participant has
   // already moved on (it would point at the wrong result).
   const tips = (steps, delay = 350) => {
@@ -687,49 +786,68 @@
     setTimeout(() => { if (seq === trialSeq) Tutorial.start(steps); }, delay);
   };
   const highlightShown = {
-    onEnter() { const el = canvasElem(); if (el) Tutorial.forceHighlight(el.dataset.elemId); },
+    onEnter() { canvasElems().forEach((el) => Tutorial.forceHighlight(el.dataset.elemId)); },
     onLeave() { Tutorial.clearForcedHighlights(); },
   };
 
   // Exp 1's tooltips on the first three observations: an active result, an idle one,
   // and hovering to find an element's entries.
   function watchTips(trial, index) {
-    if ((trial.specs?.length ?? 0) !== 1) return;  // they describe a one-result screen
-    const active = trial.specs?.[0]?.states?.[0] === "a";
+    const n = trial.specs?.length ?? 0;
+    if (!n || new Set(trial.specs.map((s) => s.states[0])).size > 1) return;  // they describe one outcome
+    const several = n > 1;
+    const each = n === 2 ? "both elements" : "each of these elements";
+    const active = trial.specs[0].states[0] === "a";
     if (index === 0 || index === 1) {
       tips([
         { target: "#machine-canvas", position: "left", padding: 6,
           text: active
-            ? `This machine just <strong style="color:#e65c00">activated</strong>! It's glowing orange and
-               produced an ${elemImg(ENERGY_ELEM_ID, 18)} Energy element.`
-            : `This time the machine stays <strong style="color:#0077bb">idle</strong> — no glow, no Energy
-               element produced.` },
+            ? `This machine <strong style="color:#e65c00">activated</strong>${several ? ` with ${each}` : ""}! It's
+               glowing orange and produced an ${elemImg(ENERGY_ELEM_ID, 18)} Energy element${several ? " each time" : ""}.`
+            : `${several ? "Another machine, and it" : "This time the machine"} stays <strong style="color:#0077bb">idle</strong>${
+              several ? ` with ${each}` : ""} — no glow, no Energy element produced.` },
         { target: "#element-grid", position: "right", padding: 10, ...highlightShown,
           text: active
-            ? `The result is automatically logged in the <strong>History</strong> under the
+            ? `The result${several ? "s are" : " is"} automatically logged in the <strong>History</strong> under the
                <strong style="color:#e65c00">Active</strong> column.`
             : `Idle results are logged too — under the <strong style="color:#0077bb">Idle</strong> column.` },
       ]);
     } else if (index === 2) {
       tips([{ target: canvasElem, position: "left", padding: 20, ...highlightShown,
-        text: `Hover over any element — on the canvas, in the caption below or at the top of the screen —
+        text: `Hover over any element — on the canvas, in the caption ${several ? "beside it" : "below"} or at the top of the screen —
                to cross-highlight its entries in the <strong>History</strong>.` }]);
     }
   }
 
-  // Exp 1's tooltips on the practice attention checks, and a guided pair check.
+  // Exp 1's tooltips on the practice attention checks: a guided one, and one that lets only
+  // the wrong answer be picked.
   function attentionTips(trial) {
     if (trial._checkKind === "same") {
       const ids = [trial._meta?.elemId, trial._meta?.elemId2].filter(Boolean);
+      const yesNo = (v) => (v === "accept" ? "Yes" : "No");
+      if (trial._lockedAnswer && trial._lockedAnswer !== trial._answer) {
+        tips([
+          { target: () => document.querySelector("#machine-canvas .pair-cards"), position: "left", padding: 14,
+            onEnter() { ids.forEach((id) => Tutorial.forceHighlight(id)); },
+            onLeave() { Tutorial.clearForcedHighlights(); },
+            text: `Another attention check. In the <strong>History</strong>, these two also behaved the same way,
+                   so the right answer is <strong>${yesNo(trial._answer)}</strong>.` },
+          { target: "#binary-response-container", position: "top", padding: 12,
+            text: `Here you can only pick <strong>${yesNo(trial._lockedAnswer)}</strong>, to show you what a failed
+                   attention check looks like. Select it and press Continue to see what happens.` },
+        ]);
+        return;
+      }
       tips([
         { target: () => document.querySelector("#machine-canvas .pair-cards"), position: "left", padding: 14,
           onEnter() { ids.forEach((id) => Tutorial.forceHighlight(id)); },
           onLeave() { Tutorial.clearForcedHighlights(); },
-          text: `The second kind of attention check: have these two elements behaved the same way on every
-                 machine so far? Both are highlighted in the <strong>History</strong> — compare their entries.` },
+          text: `${pairsOnly ? "An <strong>attention check</strong>" : "The second kind of attention check"}: have these
+                 two elements behaved the same way on every machine so far? Both are highlighted in the <strong>History</strong> — compare their entries.` },
         { target: "#binary-response-container", position: "top", padding: 12,
-          text: `Every machine did the same thing with both of them, so select
-                 <strong>${trial._answer === "accept" ? "Yes" : "No"}</strong>, then press Continue.` },
+          text: `Every machine did the same thing with both of them, so select <strong>Yes</strong>, then press
+                 Continue. If even one machine had treated them differently, the answer would be
+                 <strong>No</strong>.` },
       ]);
       return;
     }
@@ -768,7 +886,14 @@
 
   // Prediction practice: the Workbench (showing the practice types) opens, and the
   // tooltips show how the asked element's box answers the question.
-  function predictTips(trial, index) {
+  function predictTips(trial) {
+    if (trial._trialType === "outcome") {
+      if (practiceStage("predict").find((t) => t._trialType === "outcome") !== trial) return;
+      tips([{ target: "#machine-canvas", position: "left", padding: 6, ...highlightShown,
+        text: `You've made every prediction, so here are the <strong>outcomes</strong>, one at a time. Each is added
+               to the History like any other result.` }]);
+      return;
+    }
     if (trial._trialType !== "prediction") return;
     const asked = trial._meta?.elemId;
     const machine = trial.question?.machine;
@@ -807,8 +932,11 @@
         text: `Your Workbench shows the types. ${practiceElem(partner)} and ${practiceElem(asked)} are in the same box:
           they are the same type. So this machine should ${will} with ${practiceElem(asked)} too.` },
       { target: "#response-scale-container", position: "top", padding: 12,
-        text: `Answer on the scale: how likely is it to activate? Then press Continue to see the outcome. It's
-          added to the History like any other result.` },
+        text: outcomesLater
+          ? `Answer on the scale: how likely is it to activate? Then press Continue. You'll see the outcomes
+             after your last prediction.`
+          : `Answer on the scale: how likely is it to activate? Then press Continue to see the outcome. It's
+             added to the History like any other result.` },
     ]);
   }
 
@@ -886,9 +1014,12 @@
       const trials = practiceStage(stage);
       const name = { watch: "observation", attention: "attention check", predict: "prediction" }[stage];
       const counted = stage === "predict" ? trials.filter((t) => t._trialType === "prediction") : trials;
+      const outcomes = trials.filter((t) => t._trialType === "outcome");
       trials.forEach((t) => {
+        if (t._trialType === "cover") return;  // it shows its question's title
         const i = counted.indexOf(t);
-        t.title = i < 0 ? "Practice observation" : `Practice ${name} ${i + 1} of ${counted.length}`;
+        t.title = t._trialType === "outcome" ? `Practice outcome ${outcomes.indexOf(t) + 1} of ${outcomes.length}`
+          : i < 0 ? "Practice observation" : `Practice ${name} ${i + 1} of ${counted.length}`;
       });
     });
 
@@ -896,7 +1027,7 @@
     // types shown) → types can combine → attention checks (both kinds) → investigation.
     const finish = () => { endPractice(); onDone(); };
     const attention = () => (practiceAttention
-      ? between([combinePage, ...attentionPages], () => runStage("attention", attentionTips, finish), "Start attention checks")
+      ? between([combineAndChecks], () => runStage("attention", attentionTips, finish), "Start attention checks")
       : between([combinePage], finish, "Continue"));
     const predict = () => runStage("predict", predictTips, () => {
       SortTable.clear();  // the practice types go before the attention checks
@@ -962,8 +1093,8 @@
       text: "To remove a box or an element, drag it onto the delete zone. Try it.",
       on: (ev) => ev.action === "delete_box" || ev.action === "delete_elem" },
     { id: "compare", target: firstCell,
-      text: "Point at an empty part of a cell, or at a box, to compare it with the others. "
-        + "<strong>Solid</strong>: one holds all of the other’s elements. <strong>Slashes</strong>: they share only some.",
+      // User, 2026-12-17: "just say relevant cells light up".
+      text: "Point at an empty part of a cell, or at a box, and the relevant cells light up.",
       on: (ev) => ev.action === "compare" },
     practiceSort
       ? { id: "end", button: "Start sorting",
@@ -1090,6 +1221,9 @@
       startedAt,
       savedAt: new Date().toISOString(),
       config: window.CONFIG_PATH ?? null,
+      testMode: Boolean(debug.testMode),
+      bonus: bonusResult(),
+      historyOrder: "label",  // cells sorted by the letter shown (before 2026-12-17: as they came)
       page: location.pathname + location.search,
       viewport: { width: innerWidth, height: innerHeight },
       userAgent: navigator.userAgent,
@@ -1164,6 +1298,24 @@
     + "elements sometimes behaved as one larger type on some machines but not on others? If you used the "
     + "Workbench, how did you organize it?";
 
+  // After a part that another follows: the same, without naming the bigger types.
+  const REFLECTION_BETWEEN = "How did you decide on your predictions? If you used the Workbench, how did you organize it?";
+
+  /** Whether the main task's predictions earned the bonus, from the log. */
+  function bonusResult() {
+    if (!bonus) return null;
+    const correct = log.filter((e) => e.trialType === "probe" && e.predictionCorrect).length;
+    return { minCorrect: bonus.minCorrect, correct, of: nPredictions, earned: correct >= bonus.minCorrect };
+  }
+
+  function bonusText() {
+    const result = bonusResult();
+    if (!result) return "";
+    const total = separateParts ? ` In total, you got <strong>${result.correct} out of ${result.of}</strong>.` : "";
+    return total + (result.earned ? " <strong>You earned the bonus!</strong>"
+      : ` The bonus needed at least ${word(result.minCorrect)}.`);
+  }
+
   /**
    * The feedback box. With separate parts (Exp 2c) one after each part, about that
    * part (user, 2026-12-10); otherwise one at the end of the session.
@@ -1171,10 +1323,11 @@
   function askReflection(pos, onDone) {
     const part = separateParts ? pos + 1 : null;
     const last = pos === order.length - 1;
+    const question = last ? REFLECTION_QUESTION : REFLECTION_BETWEEN;
     const { correct, total } = PredictionScore.getStats();  // reset at the start of every block
     const scoreHtml = total > 0
       ? `<p>You got <strong>${correct} out of ${total}</strong> predictions correct${part ? " in this part" : ""}`
-        + ` (${Math.round((correct / total) * 100)}%).</p>`
+        + ` (${Math.round((correct / total) * 100)}%).${last ? bonusText() : ""}</p>`
       : "";
     const intro = part
       ? `<h2>Part ${part} of ${nParts} complete</h2>
@@ -1187,7 +1340,7 @@
          <p>We greatly appreciate your time and effort. Before finishing, please answer the following question:</p>`;
     Introduction.showEndScreen(
       `${intro}
-       <p><strong>${REFLECTION_QUESTION}</strong></p>
+       <p><strong>${question}</strong></p>
        <textarea id="reflection-text" class="reflection-textarea" rows="6"
          placeholder="Write your answer here (you can be as brief or as detailed as you like)..."></textarea>
        <button type="button" class="debrief-ack-btn">Submit &amp; Continue</button>`,
@@ -1197,7 +1350,7 @@
         trialType: "reflection",
         _block: currentBlock,
         part,
-        question: REFLECTION_QUESTION,
+        question,
         text: document.getElementById("reflection-text").value.trim(),
       };
       log.push(reflection);
@@ -1223,10 +1376,10 @@
       return;
     }
     const start = () => launchBlock(pos, () => afterBlock(pos));
-    if (pos === 0 || skipTransitions) {
+    if (skipTransitions || (pos === 0 && !separateParts)) {
       start();
     } else {
-      Introduction.start(transitionPage(pos), start, { finalButton: "Continue" });
+      Introduction.start(transitionPage(pos), start, { finalButton: separateParts ? `Start part ${pos + 1}` : "Continue" });
     }
   }
 
@@ -1237,9 +1390,10 @@
 
   // No consent yet (buildConsentPages in experiment2.js has Exp 1's form).
   if (skipIntro) {
+    document.getElementById("intro-overlay").classList.add("hidden");  // the page starts covered by it
     afterIntro();
   } else {
-    Introduction.start(introPages, afterIntro, { finalButton: practiceFirst ? "Start observations" : "Begin" });
+    Introduction.start(introPages, afterIntro, { finalButton: practiceFirst ? "Start the practice" : "Begin" });
   }
 
 })();

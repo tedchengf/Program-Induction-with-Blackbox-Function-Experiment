@@ -1,0 +1,48 @@
+"Exp 2c, part 2: Hierarchy block 2"
+"Types: AB, CD, E, FG, HI, KL, MN. Letters as in test mode; real sessions draw random letters and machine pictures. K and L are the same elements as in part 1 (same symbols and letters)."
+
+1. Machines and elements
+Machine,Test-mode machine,Kind,A,B,C,D,E,F,G,H,I,K,L,M,N
+Type,,,AB,AB,CD,CD,E,FG,FG,HI,HI,KL,KL,MN,MN
+M1,7,training,idle,idle,idle,idle,,active,active,active,active,,,,
+M2,8,training,active,active,idle,idle,,,,,,,,,
+M3,9,training,active,active,active,active,active,active,active,active,active,,,idle,idle
+M4,10,training,,,,,,idle,idle,active,active,,,,
+M5,11,training,idle,idle,active,active,,,,,,,,,
+M6,12,training,idle,idle,,,active,,,,,,,,
+M7,13,training,,,,,active,,,idle,idle,,,,
+M8,14,training,,,,,,active,active,idle,idle,,,,
+M9,15,test,idle,,asked: idle,,asked: idle,asked: idle,,idle,,active,active,,
+
+2. Sequence
+Predictions come in a random order in real sessions; the outcomes follow in the order asked.
+Step,Screen,Machine,Test-mode machine,Result,Elements,First time shown
+1,observation 1,M1,7,active,F G H I,F G H I
+2,observation 2,M2,8,idle,C D,C D
+3,observation 3,M1,7,idle,A B C D,A B
+4,observation 4,M3,9,active,A B C D E F G H I,E
+5,observation 5,M4,10,idle,F G,
+6,attention check: have these behaved the same way?,,,right answer: No,B and I,
+7,observation 6,M3,9,idle,M N,M N
+8,observation 7,M2,8,active,A B,
+9,observation 8,M4,10,active,H I,
+10,attention check: have these behaved the same way?,,,right answer: No,B and D,
+11,observation 9,M5,11,idle,A B,
+12,observation 10,M6,12,active,E,
+13,observation 11,M7,13,active,E,
+14,attention check: have these behaved the same way?,,,right answer: No,G and I,
+15,observation 12,M8,14,idle,H I,
+16,observation 13,M9,15,active,K L,K L
+17,observation 14,M8,14,active,F G,
+18,attention check: have these behaved the same way?,,,right answer: Yes,C and D,
+19,observation 15,M7,13,idle,H I,
+20,observation 16,M6,12,idle,A B,
+21,observation 17,M5,11,active,C D,
+22,attention check: have these behaved the same way?,,,right answer: Yes,A and B,
+23,observation 18,M9,15,idle,A H,
+24,prediction,M9,15,asked,C,
+25,prediction,M9,15,asked,E,
+26,prediction,M9,15,asked,F,
+27,outcome (after the last prediction),M9,15,idle,C,
+28,outcome (after the last prediction),M9,15,idle,E,
+29,outcome (after the last prediction),M9,15,idle,F,

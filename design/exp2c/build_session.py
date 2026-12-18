@@ -1,30 +1,44 @@
-"""Build the Exp 2c configs from the plan in plan_check.py (edit the plan there):
+"""Build the Exp 2c config from the plan in plan_check.py (edit the plan there):
 
-  public/data/blocks-config-exp2c.json            the session: flat practice, then the
-                                                   hierarchy block, then the overlap block
-                                                   (exp2.html?config=exp2c)
-  public/data/blocks-config-exp2c-hierarchy.json  the practice and the hierarchy block only
-  public/data/blocks-config-exp2c-overlap.json    the practice and the overlap block only
-                                                   (the practice carries the intro's demos)
+  public/data/blocks-config-exp2c.json   the session: flat practice, then the two hierarchy
+                                         blocks (exp2.html?config=exp2c; add &test=1 for
+                                         the engine's test mode: no intro or practice,
+                                         elements A, B, C... in order)
 
-plan_check.check() runs on both blocks first.
+plan_check.check() runs first. The conjunctive design has its own copy of these scripts
+in design/exp2-conjunctive.
 
-Elements: every role is its own symbol family (randomSymbol: one random symbol each).
-The blocks need 7 + 13 = 20 families, all there are, so no family appears in both
-blocks. The practice reuses families, with symbols no block uses (the engine picks
-them). Labels are letters (elements.labels = "letters"), drawn per session; the two
-blocks never share a letter.
+Elements: within a block every role is its own symbol family (there are 20, of four symbols
+each). The session needs 12 + 13 + 8, so families repeat between stages, always with
+another symbol, and the practice and block 1, which follow each other, share none
+(elements.drawPerBlock). Labels are letters (elements.labels = "letters"), drawn per
+session: the elements of a base type ("types" in a block, "groups" in the practice) get
+neighbouring letters (user, 2026-12-17), each run of letters at a random place in the
+alphabet. The blocks share no letter; the practice shares some with block 2.
 
-Machines: each block draws its own machines from the 12 (machines.drawPerBlock), and
-the practice takes three of the rest.
+Machines: the blocks draw six and nine from 19 (machines.drawPerBlock), and the practice
+takes three of the four left, so no machine appears twice. 13-19 were drawn for this
+(design/machines; src/Machines has them under the originals' names; user, 2026-12-17: "we
+can add one more machine too since we are creating new"). Elements may carry over from an
+earlier block (user, 2026-12-17: "share elements"): a block's "known" types are the earlier
+block's elements of the same names (sharedElements in the config).
 
-One result per screen (user, 2026-12-10): every observation, prediction and attention
-check is its own trial, in each block's mixed "order" from plan_check. Machine aliases
-follow the order machines first appear, so History rows fill from the top.
+One cell per screen (user, 2026-12-17): an observation screen shows everything a machine
+accepts, or everything it rejects, as a list to scroll ("screens": "list"), in the
+block's "order" from plan_check. Predictions, outcomes and attention checks are one per
+screen. Machine aliases follow the order machines first appear, so History rows fill
+from the top.
+
+Outcomes (user, 2026-12-17): "outcomes": "atEnd" holds every prediction's outcome back
+until the last prediction is answered; the engine then shows them one by one, in the
+order they were asked (experiment2.js, outcomesAtEnd). A page that only says "Prediction
+2 of 3" comes before every prediction and is clicked through, so the next question can't be
+mistaken for the same page. The practice does the same. "bonus": how many right
+predictions earn it.
 
 Each question carries three model predictions: 'model' (jr_sim's clash rule),
 'modelLocalNeg' (idle results stay local) and 'modelLargerGivesWay' (in a clash the
-larger group gives way; the reference for the 50% rule).
+larger group gives way), and what it is for ('testType': critical, the only kind now).
 
 Run:  python3 design/exp2c/build_session.py
 """
@@ -40,139 +54,146 @@ FAMILIES = list("ABCDEFGHIJKLMNOPQRST")
 # bring it back (the runner then runs it after the Workbench tour).
 PRACTICE_SORT = False
 
-# Attention checks (user, 2026-12-10): per block, three about an outcome ("did this
-# machine activate or stay idle with this element?") and two about a pair ("have these
-# two elements behaved the same way on every machine so far?"). None after the
-# prediction: it is always the last trial.
-# Spread and targets follow Exp 1 (blocks-config-4obj.json: 6 checks in 27 trials, one
-# every 3-6 screens, the first after a few results, the last inside the target machine's
-# screens shortly before the prediction; they asked about the target category's members
-# on each machine, the critical element's result on the source machine, and a filler).
-# Here: results that carry the structure the question rests on, plus a neutral check.
-# The user approved the overlap block's arrangement (2026-12-10: "perfect"); the
-# positions below go with the mixed orders in plan_check (picked together with them).
-# Each entry: (after this many results of the block, check, designed answer), where a
-# check is
-#   ("outcome", machine, element)   answered by what that machine did
-#   ("same", element, element)      answered by the results so far (check_same)
-# An outcome check never asks about the result on the screen just before it, and the
-# last check sits in the test machine's last run (as in Exp 1).
+# Attention checks (user, 2026-12-17): five, all about a pair: "have these two elements
+# behaved the same way on every machine so far?". The "did this machine activate with this
+# element?" kind is gone, from the practice too. With A = AB, B = CDE, C = FG, the tree is
+# [[A, B], C], and two checks are about its two splits: one element from A and one from B,
+# and one from B and one from C. The other three: within B, within another type, and between
+# two other types.
+# A pair is only asked about when every machine has been tested with both elements or with
+# neither (user, 2026-12-17: a machine that has shown one of the two makes the question
+# ambiguous); check_same() refuses anything else. No check asks about an element on the
+# screen just before it, none comes after the first prediction, and none asks about A and F
+# together: that would hint at the bigger type.
+# Each entry: (after this many screens of the block, element, element, designed answer, what
+# the pair is).
 CHECKS = {
     "Hierarchy block": [
-        (3, ("outcome", "t1", "a"), "idle"),      # a1 idle on t1, shown two screens before (as Exp 1's first)
-        (8, ("same", "b", "e"), "no"),            # a2 and b: t2 treats them differently (b isn't in A, so A can't answer the test)
-        (12, ("same", "g", "h"), "yes"),          # c1 and c2: alike on t1 (C is a type: c1 stands for it)
-        (15, ("outcome", "t3", "x"), "active"),   # x1 active on t3 (neutral: the outside group, like Exp 1's filler checks)
-        (18, ("outcome", "mid", "a"), "active"),  # a1 active on the test machine (its evidence, like Exp 1's check on the target machine)
+        (3, "C", "E", "yes", "within B"),            # alike on M1 and M2
+        (6, "D", "G", "no", "B and C"),              # alike on M2, different on M1
+        (8, "J", "K", "no", "two other types"),      # different on M4
+        (10, "K", "L", "yes", "within another type"),  # alike on M4 and M6
+        (12, "B", "C", "no", "A and B"),             # alike on M1 and M2, different on M3 and M5
     ],
-    "Overlap block": [
-        (4, ("outcome", "M1", "V"), "idle"),      # V idle on M1 (neutral: a filler)
-        (8, ("outcome", "M1", "B"), "active"),    # B active on M1 (M1's group is ABCDE; B never meets M2)
-        (14, ("same", "C", "E"), "yes"),          # C and E: alike on M1 and M2 (the overlap acts as one)
-        (16, ("outcome", "M2", "Z"), "idle"),     # Z idle on M2 (neutral: a filler)
-        (18, ("same", "A", "C"), "no"),           # A and C: alike on M1, not on the test machine
+    # [[A, B], [C], [D, E]] with A = AB, B = CD, C = E, D = FG, E = HI: one check for each
+    # split under the top group that a check can reach, one within B, one within another
+    # type. C (E) can't be in a check: M6 and M7 show it with one side only.
+    "Hierarchy block 2": [
+        (5, "B", "I", "no", "AB and DE"),          # different on M1
+        (8, "B", "D", "no", "A and B"),            # alike on M1 and M3, different on M2
+        (11, "G", "I", "no", "D and E"),           # alike on M1 and M3, different on M4
+        (14, "C", "D", "yes", "within B"),         # alike on M1, M2, M3 and M5
+        (17, "A", "B", "yes", "within another type"),  # alike on M1, M2, M3, M5 and M6
     ],
 }
-# The practice, after the prediction practice: Exp 1's two outcome checks (the first lets
-# only the correct answer be picked, the second only the wrong one, to show what a failed
-# check looks like) with a guided pair check between them. None of them count.
-PRACTICE_ATTENTION = [("outcome", "PM1", "a", "accept"), ("same", "a", "b", "accept"), ("outcome", "PM1", "b", "reject")]
+# The practice, after the prediction practice: a guided check, then one where only the wrong
+# answer can be picked, to show what a failed check looks like (as in Exp 1). Neither counts.
+# Every practice pair that can be asked about by then is alike (PM3 has shown one element of
+# each mixed pair), so the tooltip says when the answer would be No.
+PRACTICE_ATTENTION = [("a", "b", "accept"), ("g", "h", "reject")]
 # A wrong answer gets a warning and a retry; the session ends when wrong answers exceed
-# this number (Exp 1's setting: the second wrong answer ends it). None: never ends.
-ATTENTION_FAIL_LIMIT = 1
+# this number. User, 2026-12-17: "tolerate up to 4 attention check failures" (the fifth
+# wrong answer ends it; a wrong answer on a retry counts too). None: never ends.
+ATTENTION_FAIL_LIMIT = 4
+
+
+# Right predictions that earn the bonus. The user's rule is two of three (2026-12-17, when
+# there was one block); with three questions in each of two blocks that is four of six. One
+# block's right answers are active and the other's idle, so the same answer throughout gets three.
+BONUS_MIN_CORRECT = 4
 
 
 def check_same(shown, x, y):
     """The answer to "have x and y behaved the same way on every machine so far?", from
-    shown = [(machine, element, active), ...]: No if some machine treated them
-    differently; Yes if both were tested on the same machines, alike on each. Anything
-    else (one untested where the other was) has no clear answer and is refused."""
+    shown = [(machine, element, active), ...]: Yes if every machine treated them alike, No
+    if some machine treated them differently. Refused if any machine has shown only one of
+    the two so far: the question would be ambiguous (user, 2026-12-17)."""
     rx = {m: a for m, e, a in shown if e == x}
     ry = {m: a for m, e, a in shown if e == y}
-    if any(rx[m] != ry[m] for m in rx.keys() & ry.keys()):
-        return False
-    assert rx and rx.keys() == ry.keys(), f"{x}, {y}: no clear answer from {rx} and {ry}"
-    return True
-
-
-def outcome_check(alias, shown, machine, element, tagged_role, **extra):
-    past = [a for m, e, a in shown if m == machine and e == element]
-    assert past, f"attention check asks about {element} on {machine}, not shown yet"
-    return {"type": "attentionCheck", "machineSlot": alias, "elementRole": tagged_role,
-            "state": "a" if past[0] else "r", **extra}
+    assert rx and rx.keys() == ry.keys(), \
+        f"{x}, {y}: ambiguous, {sorted(rx.keys() ^ ry.keys())} has shown only one of them"
+    return rx == ry
 
 
 def same_check(shown, x, y, roles, **extra):
     return {"type": "sameCheck", "elementRoles": roles, "same": check_same(shown, x, y), **extra}
 
 
-def observation(alias, role, result, **tag):
-    b, active = result
-    return {"type": "observation", "machineSlot": alias, "elementRole": role, "state": "a" if active else "r", **tag}
+def observation(alias, role, cell, **tag):
+    """One screen: a machine with one or more elements (a whole cell of the History)."""
+    items = [{"elementRole": role(b), "state": "a" if active else "r"} for b, active in cell]
+    if len(items) == 1:
+        return {"type": "observation", "machineSlot": alias, **items[0], **tag}
+    return {"type": "observation", "machineSlot": alias, "items": items, **tag}
 
 
 def role_map(block):
-    """Design name -> engine role: hierarchy a1 -> ea1, overlap A -> eA."""
+    """Design name -> engine role: A -> eA."""
     return {c: f"e{block['names'][c]}" for c in block["elements"]}
 
 
-def block_def(block, condition):
+def aliases(block):
+    """Aliases in the order machines first appear: the History's rows fill from the top."""
+    machines = list(dict.fromkeys(m for m, _ in pc.screen_list(block)))
+    return {name: f"m{i + 1:02d}" for i, name in enumerate(machines)}
+
+
+def block_def(block, condition, earlier=()):
+    """earlier: the blocks before this one, for the elements it shares with them."""
     pc.check(block)
     role = role_map(block)
+    shared = {}
+    for t in block.get("known", ()):
+        k, src = next((k, b) for k, b in enumerate(earlier) if t in b["base_types"])
+        shared.update({role[e]: [k, role_map(src)[e]] for e in t})
     tests = {name for name, *_ in block["tests"]}
-    # Aliases in the order machines first appear: the History's rows fill from the top.
-    machines = list(dict.fromkeys(m for m, _ in block["order"]))
-    alias = {name: f"m{i + 1:02d}" for i, name in enumerate(machines)}
+    alias = aliases(block)
     preds = {label: pc.predictions(block, block["tests"], neg, cls) for label, cls, neg in pc.MODELS}
 
     def roles_str(seq):
         flat = pc.flat(seq)
         return " ".join([f"+{role[b][1:]}" for b, a in flat if a] + [f"-{role[b][1:]}" for b, a in flat if not a])
 
-    checks = {n: (c, answer) for n, c, answer in CHECKS[block["title"]]}
-    assert len(checks) == len(CHECKS[block["title"]]), "two checks after the same result"
-    assert all(b - a >= 2 for a, b in zip(sorted(checks), sorted(checks)[1:])), "two checks too close together"
-    last_run = len(block["order"][-1][1])
-    n_screens = len(pc.screen_list(block["order"]))
-    assert n_screens - last_run < max(checks) < n_screens, "the last check belongs in the test machine's last run"
+    checks = {n: rest for n, *rest in CHECKS[block["title"]]}
+    assert len(checks) == len(CHECKS[block["title"]]), "two checks after the same screen"
+    assert all(b - a >= 2 for a, b in zip(sorted(checks), sorted(checks)[1:])), "two checks with one screen between them"
     trials, shown = [], []
+    for n, (name, cell) in enumerate(pc.screen_list(block), 1):
+        tag = {"segment": name} if name in tests else {}
+        trials.append(observation(alias[name], role.get, cell, **tag))
+        shown += [(name, b, a) for b, a in cell]
+        if n not in checks:
+            continue
+        x, y, answer, pair = checks[n]
+        assert not {x, y} & {b for b, _ in cell}, f"check on {x}/{y} right after a result of one of them"
+        t = same_check(shown, x, y, [role[x], role[y]], pair=pair, **tag)
+        assert t["same"] == (answer == "yes"), f"pair check {x}/{y}: not {answer}"
+        print(f"  check after screen {n}: {x} and {y} ({pair}): {answer}")
+        trials.append(t)
+    assert max(checks) <= n
 
-    def show(name, r, **tag):
-        trials.append(observation(alias[name], role[r[0]], r, **tag))
-        shown.append((name, r[0], r[1]))
-        if len(shown) in checks:
-            (kind, *what), answer = checks[len(shown)]
-            if kind == "outcome":
-                m, e = what
-                t = outcome_check(alias[m], shown, m, e, role[e], **tag)
-                assert (m, e) != shown[-1][:2], f"check on {e} right after its result"
-                assert {"a": "active", "r": "idle"}[t["state"]] == answer, f"check on {e}: not {answer}"
-            else:
-                x, y = what
-                t = same_check(shown, x, y, [role[x], role[y]], **tag)
-                assert t["same"] == (answer == "yes"), f"pair check {x}/{y}: not {answer}"
-            trials.append(t)
-
-    for name, run in block["order"]:
-        for r in run:
-            show(name, r, **({"segment": name} if name in tests else {}))
     for name, seq, asked, truth in block["tests"]:
         for e in asked:
+            kind = block["kinds"][e]
             trials.append({"type": "probe", "machineSlot": alias[name], "segment": name, "round": 1,
-                           "elementRole": role[e], "testType": name,
+                           "elementRole": role[e], "testType": kind, "critical": kind == "critical",
                            "state": "a" if e in truth else "r",
                            "model": preds["generalized"][name][e],
                            "modelLocalNeg": preds["local"][name][e],
                            "modelLargerGivesWay": preds["larger gives way"][name][e]})
-    assert max(checks) < len(shown), "a check would come after the prediction"
-    assert trials[-1]["type"] == "probe", "the prediction must be the last trial"
+    n_asked = sum(len(asked) for _, _, asked, _ in block["tests"])
+    assert all(t["type"] == "probe" for t in trials[-n_asked:]), "the predictions must be the last trials"
     kinds = [t["type"] for t in trials]
-    assert kinds.count("attentionCheck") == 3 and kinds.count("sameCheck") == 2
+    assert kinds.count("attentionCheck") == 0 and kinds.count("sameCheck") == 5
     return {
         "phase": "main",
         "condition": condition,
+        "outcomes": "atEnd",
+        "types": [[role[b] for b in t] for t in block["base_types"]],
         "machineRoles": {alias[name]: roles_str(seq) for name, seq in
                          block["training"] + [(n, s) for n, s, *_ in block["tests"]]},
+        # role -> [earlier block, its role]: the same element (engine: drawElementsPerBlock)
+        **({"sharedElements": shared} if shared else {}),
         "trials": trials,
     }
 
@@ -181,38 +202,37 @@ def practice_def():
     """Stages, in order (the stage is the trial's segment): watch two machines ("watch"),
     a third machine for prediction practice ("predict"), then the attention checks
     ("attention"; user 2026-12-10: after the Workbench and the predictions, since the
-    pair check is about types)."""
+    checks are about types)."""
     role = lambda x: f"p{x.upper()}"  # noqa: E731
-    machines = pc.PRACTICE["machines"] + [pc.PRACTICE["predict"][:2]]
+    machines = pc.PRACTICE["training"] + [pc.PRACTICE["predict"][:2]]
     alias = {name: f"p{n + 1}" for n, (name, _) in enumerate(machines)}
-    trials = [observation(alias[name], role(r[0]), r, segment="watch") for name, run in pc.PRACTICE["order"] for r in run]
+    trials = [observation(alias[name], role, cell, segment="watch") for name, cell in pc.screen_list(pc.PRACTICE)]
     name, seq, asked = pc.PRACTICE["predict"]
-    trials += [observation(alias[name], role(r[0]), r, segment="predict") for r in seq]
+    trials += [observation(alias[name], role, [r], segment="predict") for r in seq]
     trials += [{"type": "prediction", "machineSlot": alias[name], "elementRole": role(e),
                 "state": "a" if v else "r", "segment": "predict"} for e, v in asked.items()]
     # Everything in the History by then, the predictions' outcomes included.
-    shown = [(n, b, a) for n, sq in pc.PRACTICE["machines"] for b, a in sq] + [(name, b, a) for b, a in seq] \
+    shown = [(n, b, a) for n, sq in pc.PRACTICE["training"] for b, a in sq] + [(name, b, a) for b, a in seq] \
         + [(name, e, v) for e, v in asked.items()]
-    for kind, x, y, answer in PRACTICE_ATTENTION:
-        extra = {"segment": "attention", "lockedAnswer": answer, "isTutorial": True}
-        if kind == "outcome":
-            trials.append(outcome_check(alias[x], shown, x, y, role(y), **extra))
-        else:
-            trials.append(same_check(shown, x, y, [role(x), role(y)], **extra))
+    for x, y, answer in PRACTICE_ATTENTION:
+        trials.append(same_check(shown, x, y, [role(x), role(y)], segment="attention", lockedAnswer=answer, isTutorial=True))
+    assert [t["same"] for t in trials[-2:]] == [True, True], "the first is answered right, the second wrong"
     machine_roles = {alias[n]: " ".join([f"+{b.upper()}" for m, b, a in shown if m == n and a]
                                         + [f"-{b.upper()}" for m, b, a in shown if m == n and not a])
                      for n, _ in machines}
-    groups = [[role(b) for b, a in seq if a == v] for _, seq in pc.PRACTICE["machines"] for v in (True, False)]
+    groups = [[role(b) for b, a in seq if a == v] for _, seq in pc.PRACTICE["training"] for v in (True, False)]
     assert all(len(g) == 2 for g in groups)
     return {
         "_comment": "Practice: watch two machines over separate elements (four types of two; each History cell "
                     "is one type), a third machine for prediction practice (the Workbench shows the four types "
-                    "first), then three attention checks (outcome, pair, and an outcome check that only lets the "
+                    "first; outcomes after both answers), then two attention checks (the second only lets the "
                     "wrong answer be picked). GENERATED by design/exp2c/build_session.py. Families: any of the "
                     "20; the engine gives each element a symbol no block uses. Machines: 3 the blocks don't use. "
                     "'segment' is the stage.",
         "majorClasses": FAMILIES,
         "sortTask": PRACTICE_SORT,
+        "outcomes": "atEnd",
+        "lettersByGroup": True,
         "groups": groups,
         "machineRoles": machine_roles,
         "trials": trials,
@@ -222,17 +242,18 @@ def practice_def():
 def config(blocks, *, practice, comment):
     return {
         "_comment": comment,
-        "machines": {"groups": [list(range(1, 13))], "drawPerBlock": True},
-        "elements": {"majorClasses": FAMILIES, "symbolsPerBase": 1, "randomSymbol": True, "labels": "letters"},
+        "screens": "list",
+        "bonus": {"minCorrect": BONUS_MIN_CORRECT},
+        "machines": {"groups": [list(range(1, 20))], "drawPerBlock": True},
+        "elements": {"majorClasses": FAMILIES, "symbolsPerBase": 1, "drawPerBlock": True, "labels": "letters"},
         "randomization": {
             "randomizeGroupSelection": False,
             "randomizeSlotOrderWithinGroup": True,
             "randomizeElementMapping": True,
-            "sameElementsAcrossBlocks": True,
+            "sameElementsAcrossBlocks": False,
             "randomizeMinorVariant": False,
             "shuffleProbes": True,
             "shuffleTestMachines": True,
-            # Fixed order: the hierarchy block, then the overlap block (user, 2026-12-10).
             "shuffleBlocks": False,
         },
         "debug": {"skipIntro": False, "skipTutorial": True, "skipTransitions": False,
@@ -248,8 +269,8 @@ def write(name, cfg):
     path.write_text(json.dumps(cfg, indent=2) + "\n")
     trials = [t for b in cfg["blocks"] for t in b["trials"]]
     print(f"wrote {path.relative_to(DATA.parents[1])}: {len(cfg['blocks'])} block(s), "
-          f"{sum(t['type'] == 'observation' for t in trials)} results, {sum(t['type'] == 'probe' for t in trials)} questions, "
-          f"{sum(t['type'] == 'attentionCheck' for t in trials)} outcome checks, "
+          f"{sum(len(t.get('items', [t])) for t in trials if t['type'] == 'observation')} results on "
+          f"{sum(t['type'] == 'observation' for t in trials)} screens, {sum(t['type'] == 'probe' for t in trials)} questions, "
           f"{sum(t['type'] == 'sameCheck' for t in trials)} pair checks"
           + (f"; practice {len(cfg['practice']['trials'])} trials" if "practice" in cfg else ""))
 
@@ -257,21 +278,20 @@ def write(name, cfg):
 GENERATED = "GENERATED by design/exp2c/build_session.py from plan_check.py; edit those, not this. "
 
 if __name__ == "__main__":
-    hierarchy = block_def(pc.HIERARCHY, "exp2c_hierarchy")
-    overlap = block_def(pc.OVERLAP, "exp2c_overlap")
-    roles = [set(role_map(b).values()) for b in (pc.HIERARCHY, pc.OVERLAP)]
-    assert not roles[0] & roles[1] and len(roles[0] | roles[1]) <= len(FAMILIES), "each role needs its own family"
+    blocks = [block_def(pc.HIERARCHY, "exp2c_hierarchy"), block_def(pc.HIERARCHY2, "exp2c_hierarchy2", [pc.HIERARCHY])]
+    assert all(len(role_map(b)) <= len(FAMILIES) for b in pc.BLOCKS), "within a block each role needs its own family"
+    n_questions = sum(t["type"] == "probe" for b in blocks for t in b["trials"])
+    assert n_questions == 6 and 3 * BONUS_MIN_CORRECT >= 2 * n_questions > 3 * (BONUS_MIN_CORRECT - 1), "two thirds right"
+    # The same answer to every question earns nothing.
+    for state in "ar":
+        assert sum(t.get("state") == state for b in blocks for t in b["trials"] if t["type"] == "probe") < BONUS_MIN_CORRECT
     pc.check_practice()
-    write("exp2c", config([hierarchy, overlap], practice=practice_def(), comment=GENERATED
-          + "Exp 2c session, one result per screen: practice, then the hierarchy block (the (AB)C tree, roles "
-            "ea1..ex2: A = a1 a2, B = b, C = c1 c2, X = x1 x2 outside; the test shows a1 c1 active and asks b) and "
-            "the overlap block (roles eA..eZ: groups ABCDE and CDEFG, fillers UVW and XYZ; the test shows A G "
-            "active, C E idle and asks D), in that order. Five attention checks per block (three outcome, two pair). "
-            "'state' is the outcome shown after the answer."))
-    # The block previews keep the practice: it carries the intro's demos (user, 2026-12-10).
-    write("exp2c-hierarchy", config([hierarchy], practice=practice_def(),
-                                    comment=GENERATED + "Exp 2c: the practice, then the hierarchy block only."))
-    write("exp2c-overlap", config([overlap], practice=practice_def(),
-                                  comment=GENERATED + "Exp 2c: the practice, then the overlap block only."))
-    for name, b in (("hierarchy", hierarchy), ("overlap", overlap)):
-        print(f"  {name}: " + "   ".join(f"{a}: {r}" for a, r in b["machineRoles"].items()))
+    write("exp2c", config(blocks, practice=practice_def(), comment=GENERATED
+          + "Exp 2c session, one History cell per screen: practice, then two hierarchy blocks. Block 1: roles eA..eL, "
+            "the tree [[[A B] [C D E]] [F G]] with H I J and K L outside it; the test machine shows A F active, K L "
+            "idle and asks C, D, E. Block 2: roles eA..eN (the same names; other elements but for eK eL, block 1's), the tree [[[A B] [C D]] [E] [[F G] [H I]]] with M N and block 1's K L "
+            "outside it; the test machine shows A H idle, K L active and asks C, E, F. Five attention checks each, "
+            "every one about a pair of elements. 'state' is the outcome, shown after each block's last prediction "
+            "(outcomes: atEnd)."))
+    for b in blocks:
+        print("  " + "   ".join(f"{a}: {r}" for a, r in b["machineRoles"].items()))

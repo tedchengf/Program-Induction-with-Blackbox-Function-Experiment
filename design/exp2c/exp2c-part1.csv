@@ -1,0 +1,39 @@
+"Exp 2c, part 1: Hierarchy block"
+"Types: AB, CDE, FG, HIJ, KL. Letters as in test mode; real sessions draw random letters and machine pictures."
+
+1. Machines and elements
+Machine,Test-mode machine,Kind,A,B,C,D,E,F,G,H,I,J,K,L
+Type,,,AB,AB,CDE,CDE,CDE,FG,FG,HIJ,HIJ,HIJ,KL,KL
+M1,1,training,active,active,active,active,active,idle,idle,,,,,
+M2,2,training,idle,idle,idle,idle,idle,idle,idle,active,active,,,
+M3,3,training,active,active,idle,idle,idle,,,,,,,
+M4,4,training,,,,,,,,idle,idle,idle,active,active
+M5,5,training,idle,idle,active,active,active,,,,,,,
+M6,6,test,active,,asked: active,asked: active,asked: active,active,,,,,idle,idle
+
+2. Sequence
+Predictions come in a random order in real sessions; the outcomes follow in the order asked.
+Step,Screen,Machine,Test-mode machine,Result,Elements,First time shown
+1,observation 1,M1,1,active,A B C D E,A B C D E
+2,observation 2,M2,2,idle,A B C D E F G,F G
+3,observation 3,M3,3,active,A B,
+4,attention check: have these behaved the same way?,,,right answer: Yes,C and E,
+5,observation 4,M4,4,active,K L,K L
+6,observation 5,M1,1,idle,F G,
+7,observation 6,M4,4,idle,H I J,H I J
+8,attention check: have these behaved the same way?,,,right answer: No,D and G,
+9,observation 7,M5,5,active,C D E,
+10,observation 8,M3,3,idle,C D E,
+11,attention check: have these behaved the same way?,,,right answer: No,J and K,
+12,observation 9,M6,6,idle,K L,
+13,observation 10,M2,2,active,H I,
+14,attention check: have these behaved the same way?,,,right answer: Yes,K and L,
+15,observation 11,M5,5,idle,A B,
+16,observation 12,M6,6,active,A F,
+17,attention check: have these behaved the same way?,,,right answer: No,B and C,
+18,prediction,M6,6,asked,C,
+19,prediction,M6,6,asked,D,
+20,prediction,M6,6,asked,E,
+21,outcome (after the last prediction),M6,6,active,C,
+22,outcome (after the last prediction),M6,6,active,D,
+23,outcome (after the last prediction),M6,6,active,E,

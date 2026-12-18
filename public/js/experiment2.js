@@ -22,6 +22,11 @@ function elementSrc(id) {
 /* Shared display-label registry — mutated by Experiment.setElementDisplayLabels */
 const _displayLabelMap = {};
 
+/** Alphabetical by the label shown (A, B ... or A1, A2, B1 ...). */
+function byLabel(a, b) {
+  return String(a).localeCompare(String(b), "en", { numeric: true });
+}
+
 function _getDisplayLabel(elemId) {
   if (!elemId) return elemId;
   const upper = String(elemId).trim().toUpperCase();
@@ -826,6 +831,7 @@ const Experiment = (() => {
       return;
     }
     cellHistory[key].push({ id: normElemId, label: label ?? getDisplayLabel(normElemId) });
+    cellHistory[key].sort((a, b) => byLabel(a.label, b.label));  // user, 2026-12-17
     ElementGrid.setCellItems(row, col, cellHistory[key]);
   }
 
@@ -1252,8 +1258,17 @@ const TrialRunner = (() => {
       _meta: trial._meta ?? null,
     };
 
-    if (trialType === "probe" && !trial.specs?.length) {
+    if ((trialType === "probe" || trialType === "prediction") && !trial.specs?.length) {
       // No outcome reveal, no score, nothing added to the left table.
+      if (trial._outcomeLater) {
+        // "outcomes": "atEnd": the outcome has its own screen after the last prediction,
+        // which needs this answer (renderOutcome).
+        const actual = trial._meta?.correctAnswer;
+        trial._response = currentResponse;
+        trial._predictionCorrect = (currentResponse <= 2 ? "a" : "r") === actual;
+        responseEntry.outcomeLater = true;
+        responseEntry.predictionCorrect = trial._predictionCorrect;
+      }
       responses.push(responseEntry);
       onTrialComplete?.(responseEntry);
       if (currentIndex >= queue.length - 1) { onAllDone?.(); return; }
@@ -1313,8 +1328,9 @@ const TrialRunner = (() => {
           ? "Attention check incorrect. Look it up in the History on the left and try again.\n\n"
             + (attentionFailLimit - attentionFailCount === 0
               ? "(One more wrong answer will end the experiment.)"
-              : `(If you miss more than ${attentionFailLimit === 1 ? "one attention check" : `${attentionFailLimit} attention checks`}, the experiment will end.)`)
-          : "That's not what this machine did with this element. Look it up in the History on the left and try again.");
+              // Counted in wrong answers, retries included (a check can be missed twice).
+              : `(Wrong answers so far: ${attentionFailCount}. The ${["first", "second", "third", "fourth", "fifth", "sixth"][attentionFailLimit] ?? `${attentionFailLimit + 1}th`} ends the experiment.)`)
+          : "Attention check incorrect. Look it up in the History on the left and try again.");
         currentResponse = null;
         resetBinary();
         nextBtn.disabled = true;
@@ -1398,9 +1414,44 @@ const TrialRunner = (() => {
     if (machineCanvas) machineCanvas.scrollTop = 0;
   }
 
+  /**
+   * The outcome of an earlier prediction ("outcomes": "atEnd"): drawn like an
+   * observation, with whether the answer was right. The score counts it now, not when
+   * it was answered, so the score can't give an outcome away.
+   */
+  function renderOutcome(trial) {
+    const [spec] = trial.specs;
+    const range = Experiment.renderTrial(spec);
+    const ok = Boolean(trial._question._predictionCorrect);
+    PredictionScore.record(ok);
+    MachineCanvas.setRowCaption(range?.firstRow ?? 0, [...spec.caption, {
+      type: "status",
+      tone: ok ? "good" : "bad",
+      text: ok ? "Your prediction was correct!" : "Your prediction was incorrect.",
+    }]);
+  }
+
+  const COVER_LOCK_MS = 800;
+  /**
+   * The page before a prediction: the machine area, between the two bars, holds nothing but
+   * "Prediction 2 of 3". The History and the Workbench stay (user, 2026-12-17). The button
+   * waits a moment, so a double click on an answer can't skip the page.
+   */
+  function renderCover(trial) {
+    // The question's own title, read now: the practice renames its questions.
+    const note = Object.assign(document.createElement("p"), {
+      className: "cover-note", textContent: trial.text ?? trial._question.title,
+    });
+    document.getElementById("machine-canvas")?.append(note);
+    nextBtn.textContent = "Continue";
+    nextBtn.disabled = true;
+    setTimeout(() => { if (queue[currentIndex] === trial) nextBtn.disabled = false; }, COVER_LOCK_MS);
+  }
+
   function renderCurrentTrial() {
     const trial = queue[currentIndex];
     if (!trial) return;
+    document.querySelectorAll("#machine-canvas .cover-note").forEach((el) => el.remove());
 
     // Clear obs highlight from previous trial
     document.querySelectorAll(".element-slot-row.elem-obs-highlight")
@@ -1423,20 +1474,27 @@ const TrialRunner = (() => {
     } else {
       questionPhase = null;
       hideAllInputs();
-      if (trialBottomEl) trialBottomEl.classList.add("no-divider");
+      if (trialBottomEl) trialBottomEl.classList.toggle("no-divider", trial._trialType !== "cover");
       const isLast = currentIndex >= queue.length - 1;
       nextBtn.textContent = isLast ? "Finish" : "Next Trial";
-      (trial.specs ?? []).forEach((spec) => Experiment.renderTrial(spec));
+      if (trial._trialType === "outcome") renderOutcome(trial);
+      else (trial.specs ?? []).forEach((spec) => Experiment.renderTrial(spec));
       nextBtn.disabled = false;
+      if (trial._trialType === "cover") renderCover(trial);
 
-      if (trial._trialType === "observation" && trial._meta?.elemId) {
-        const machineName = trial.specs?.[0]?.machines?.[0];
-        const col = trial._meta.correctAnswer === "a" ? 0 : 1;
-        const row = Experiment.machineRow(machineName);
-        const targetBox = row >= 0
-          ? document.querySelector(`.element-box[data-row="${row}"][data-col="${col}"]`)
-          : null;
-        autoHighlightObsElement(trial._meta.elemId, targetBox);
+      // Light up each shown element's History entries and the cell(s) it went into.
+      // A screen with several elements does the same for all of them (user, 2026-12-17).
+      if (trial._trialType === "observation" || trial._trialType === "outcome") {
+        const shown = trial._meta?.items
+          ?? (trial._meta?.elemId ? [{ elemId: trial._meta.elemId, state: trial._meta.correctAnswer }] : []);
+        if (shown.length) {
+          const row = Experiment.machineRow(trial.specs?.[0]?.machines?.[0]);
+          const cols = [...new Set(shown.map((it) => (it.state === "a" ? 0 : 1)))];
+          const boxes = row >= 0
+            ? cols.map((col) => document.querySelector(`.element-box[data-row="${row}"][data-col="${col}"]`))
+            : [];
+          autoHighlightObsElements(shown.map((it) => it.elemId), boxes);
+        }
       }
     }
 
@@ -1456,7 +1514,7 @@ const TrialRunner = (() => {
       return;
     }
 
-    if (trial && trial.type !== "question" && trialOnsetTime > 0) {
+    if (trial && trial.type !== "question" && trial._trialType !== "cover" && trialOnsetTime > 0) {
       const rt = now() - trialOnsetTime;
       const obsEntry = {
         trialIndex: currentIndex,
@@ -1470,6 +1528,11 @@ const TrialRunner = (() => {
         nextRT: rt,
         hoverLog: _getHoverLog(),
         _meta: trial._meta ?? null,
+        ...(trial._trialType === "outcome" && {
+          elem: trial.specs[0].elems[0],
+          response: trial._question._response,
+          predictionCorrect: trial._question._predictionCorrect,
+        }),
       };
       responses.push(obsEntry);
       onTrialComplete?.(obsEntry);
@@ -1709,13 +1772,13 @@ function _endHover() {
 
 /* ════════════════════════════════════════════════════════
    Observation auto-highlight — briefly pulses the newly-
-   observed element row and its parent cell, fading in 2 s.
+   observed elements' rows and their cells, fading in 2 s.
    ════════════════════════════════════════════════════════ */
 let _obsHighlightTimer = null;
 
-function autoHighlightObsElement(elemId, targetBox) {
-  if (!elemId) return;
-  const id = String(elemId).toUpperCase();
+function autoHighlightObsElements(elemIds, targetBoxes = []) {
+  const ids = [...new Set(elemIds.filter(Boolean).map((id) => String(id).toUpperCase()))];
+  if (!ids.length) return;
 
   document.querySelectorAll(".element-slot-row.elem-obs-highlight")
     .forEach((el) => el.classList.remove("elem-obs-highlight"));
@@ -1726,12 +1789,10 @@ function autoHighlightObsElement(elemId, targetBox) {
   // rAF so the class removal above has settled before we re-add
   requestAnimationFrame(() => {
     // Highlight element rows globally across all machines
-    document.querySelectorAll(`.element-slot-row[data-elem-id="${id}"]`)
-      .forEach((el) => el.classList.add("elem-obs-highlight"));
-    // Box highlight goes only to the specific cell for this trial
-    if (targetBox) {
-      targetBox.classList.add("elem-obs-highlight-box");
-    }
+    ids.forEach((id) => document.querySelectorAll(`.element-slot-row[data-elem-id="${id}"]`)
+      .forEach((el) => el.classList.add("elem-obs-highlight")));
+    // Box highlight goes only to this trial's cells (Active, Idle or both)
+    targetBoxes.filter(Boolean).forEach((box) => box.classList.add("elem-obs-highlight-box"));
     _obsHighlightTimer = setTimeout(() => {
       document.querySelectorAll(".element-slot-row.elem-obs-highlight")
         .forEach((el) => el.classList.remove("elem-obs-highlight"));
@@ -1919,6 +1980,23 @@ const TrialGenerators = (() => {
     return { ...trial, _trialType: "probe", specs: state ? trial.specs : [] };
   }
 
+  /** The screen that shows an earlier prediction's outcome (buildBlockTrials, "outcomes": "atEnd"). */
+  function outcome(question, specs, opts = {}) {
+    return {
+      _trialType: "outcome",
+      _question: question,   // its _response and _predictionCorrect are set when it is answered
+      _meta: question._meta,
+      title: opts.title ?? "Outcome",
+      preamble: opts.preamble ?? "This is what happened when the machine was tested with this element.",
+      specs,
+    };
+  }
+
+  /** A page that only names what comes next: the question's title, or a text (renderCover). */
+  function cover(question, text = null) {
+    return { _trialType: "cover", _question: question, _meta: question._meta, title: "", preamble: "", text };
+  }
+
   function attentionCheck(machine, elem, actualState, opts = {}) {
     const resState = actualState === "a" ? "a" : "r";
     const resElem  = actualState === "a" ? ENERGY_ELEM_ID : null;
@@ -1968,7 +2046,7 @@ const TrialGenerators = (() => {
     };
   }
 
-  return { observation, observationGroup, prediction, probe, attentionCheck, sameCheck };
+  return { observation, observationGroup, prediction, probe, outcome, cover, attentionCheck, sameCheck };
 })();
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2475,7 +2553,34 @@ const Tutorial = (() => {
 const BlockConfig = (() => {
   async function load() {
     const res = await fetch(window.CONFIG_PATH ?? "data/blocks-config.json");
-    return res.json();
+    const config = await res.json();
+    return new URLSearchParams(location.search).get("test") === "1" ? testMode(config) : config;
+  }
+
+  /**
+   * ?test=1 (user, 2026-12-17): the same blocks, for checking a design quickly. The real
+   * session differs from it only by the introduction (with the practice) and attention
+   * checks that count, plus its random draws (user, 2026-12-17).
+   *   - no introduction and no practice: it opens on part 1's page
+   *   - nothing is drawn at random. Elements are A, B, C... in the order of the design's
+   *     names (with symbolsPerBase, A1 A2 B1 ...), each shown with its own letter; two
+   *     blocks may both start at A, with different elements;
+   *     machines are 1, 2, 3... in the order they appear; questions and blocks keep the
+   *     config's order
+   *   - attention checks: only the ones that ask whether two elements behave the same;
+   *     a wrong answer asks again but never ends the session (user, 2026-12-17)
+   */
+  function testMode(config) {
+    const randomization = Object.fromEntries(Object.entries(config.randomization ?? {})
+      .map(([key, value]) => [key, key === "sameElementsAcrossBlocks" ? value : false]));
+    const { practice, ...rest } = config;
+    return {
+      ...rest,
+      randomization,
+      elements: { ...config.elements, randomSymbol: false, ...(config.elements.labels === "letters" && { labels: config.elements.drawPerBlock ? "role" : "family" }) },
+      debug: { ...config.debug, testMode: true, skipIntro: true, skipPractice: true, skipTutorial: true, attentionFailLimit: Infinity },
+      blocks: config.blocks.map((b) => ({ ...b, trials: b.trials.filter((t) => t.type !== "attentionCheck") })),
+    };
   }
 
   function shuffle(arr) {
@@ -2516,7 +2621,7 @@ const BlockConfig = (() => {
     // machines.drawPerBlock (Exp 2c): one shuffled pool of every machine; each block
     // takes the next ones it needs, so no machine appears in two blocks.
     if (config.machines.drawPerBlock) {
-      const pool = shuffle(groups.flat());
+      const pool = config.debug?.testMode ? groups.flat() : shuffle(groups.flat());
       let next = 0;
       return config.blocks.map((blockDef, blockIdx) => {
         const aliases = collectMachineAliases(blockDef);
@@ -2614,7 +2719,7 @@ const BlockConfig = (() => {
       return elem;
     };
 
-    return blockDef.trials.map((t) => {
+    const built = blockDef.trials.map((t) => {
       // Have two elements behaved the same way on every machine so far? (no machine)
       if (t.type === "sameCheck") {
         const [a, b] = t.elementRoles.map((role) => lookupElem(role));
@@ -2632,6 +2737,7 @@ const BlockConfig = (() => {
           checkKind: "same",
           correctAnswer: t.same ? "same" : "different",
           critical: false,
+          ...(t.pair != null && { pair: t.pair }),  // what the pair is, e.g. "A and B" (two types)
           ...(t.segment != null && { segment: t.segment }),
         };
         return trial;
@@ -2691,6 +2797,35 @@ const BlockConfig = (() => {
       if (t.round != null)         trial._meta.round         = t.round;
       if (t.segment != null)       trial._meta.segment       = t.segment;
       return trial;
+    });
+    return blockDef.outcomes === "atEnd" ? outcomesAtEnd(built) : built;
+  }
+
+  /**
+   * "outcomes": "atEnd" (Exp 2c, user 2026-12-17): no prediction shows its outcome when it
+   * is answered, so no outcome can change a later answer. Right after the last
+   * prediction, one screen per prediction shows them, in the order they were asked.
+   * A page that only says "Prediction 2 of 3" comes before every prediction, and one like
+   * it before the outcomes; the participant clicks through it. Without it the next
+   * question, which looks the same but for the element, could pass for the same page
+   * (user, 2026-12-17).
+   */
+  function outcomesAtEnd(trials) {
+    const asked = trials.filter((t) => (t._trialType === "probe" || t._trialType === "prediction") && t.specs.length);
+    if (!asked.length) return trials;
+    const outcomes = asked.map((question, i) => {
+      const { specs } = question;
+      question.specs = [];
+      question._outcomeLater = true;
+      question.title = `Prediction ${i + 1} of ${asked.length}`;
+      return TrialGenerators.outcome(question, specs, { title: `Outcome ${i + 1} of ${asked.length}` });
+    });
+    return trials.flatMap((t) => {
+      const i = asked.indexOf(t);
+      if (i < 0) return [t];
+      const question = [TrialGenerators.cover(t), t];
+      if (i < asked.length - 1) return question;
+      return [...question, TrialGenerators.cover(t, asked.length > 1 ? "The outcomes" : "The outcome"), ...outcomes];
     });
   }
 
@@ -2779,6 +2914,95 @@ const BlockConfig = (() => {
     };
   }
 
+  // Another symbol of a family: symbols 1 and 2 of most families look alike, and so do 3 and
+  // 4, so one from the other half comes first.
+  function otherSymbols(used) {
+    const free = [1, 2, 3, 4].filter((v) => !used.includes(v));
+    const half = (v) => (v > 2 ? 1 : 0);
+    const far = free.filter((v) => !used.some((u) => half(u) === half(v)));
+    return far.length ? far : free;
+  }
+
+  /**
+   * elements.drawPerBlock (Exp 2c, 2026-12-17): each block has its own elements, one family
+   * each. With more elements in the session than families, a later block takes families no
+   * block has used first, then repeats some with another symbol.
+   * A block's sharedElements ({ role: [earlier block, its role] }, user 2026-12-17: blocks may
+   * share elements, never machines) are that earlier block's elements, not drawn again.
+   * @returns {Record<string,string>[]} role -> element id, per block
+   */
+  function drawElementsPerBlock(config) {
+    const mix = config.debug?.testMode ? (x) => [...x] : shuffle;
+    const used = Object.fromEntries(config.elements.majorClasses.map((f) => [f, []]));
+    const maps = [];
+    config.blocks.forEach((blockDef) => {
+      const shared = blockDef.sharedElements ?? {};
+      const carried = Object.fromEntries(Object.entries(shared).map(([role, [k, from]]) => {
+        const id = maps[k]?.[from];
+        if (id == null) throw new Error(`sharedElements: block ${k} has no element ${from}`);
+        return [role, id];
+      }));
+      const roles = collectElementRoles({ blocks: [blockDef] }).filter((role) => !(role in shared));
+      // Within a block every element is its own family, carried ones included.
+      const taken = new Set(Object.values(carried).map((id) => String(id).replace(/\d+$/, "")));
+      const families = mix(Object.keys(used)).filter((f) => !taken.has(f)).sort((a, b) => used[a].length - used[b].length);
+      if (roles.length > families.length) throw new Error(`A block has ${roles.length} elements but there are ${families.length} families`);
+      maps.push({ ...carried, ...Object.fromEntries(roles.map((role, i) => {
+        const [symbol] = mix(otherSymbols(used[families[i]]));
+        if (symbol == null) throw new Error(`Family ${families[i]} has no symbol left`);
+        used[families[i]].push(symbol);
+        return [role, `${families[i]}${symbol}`];
+      })) });
+    });
+    return maps;
+  }
+
+  // I reads as 1 or l. O only joins in when there are more than 24 elements to label, and I
+  // when there are more than 25 (Exp 2c with a five-type block 2: 26, the whole alphabet).
+  const LETTERS = [..."ABCDEFGHJKLMNPQRSTUVWXYZ"];
+
+  /**
+   * Letters for the elements, with each type's elements on neighbouring letters (Exp 2c,
+   * user 2026-12-17). Where a type's letters fall is random, so they say nothing about
+   * which types combine. Without I and O, H J and N P aren't neighbours.
+   * Goes through the alphabet, giving each stretch to a random type or leaving a letter out.
+   * @param {string[][]} types element ids per type (a type of one is fine)
+   * @param {string[]} letters the letters to use
+   * @returns {Record<string,string>|null} null if they don't fit
+   */
+  function drawLetterRuns(types, letters) {
+    const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const free = ALPHABET.map((l) => letters.includes(l));
+    const dead = new Set();  // tried: these types don't fit from here on
+    function fill(pos, left, spare) {
+      if (!left.length) return {};
+      while (pos < 26 && !free[pos]) pos++;
+      const key = `${pos}|${left.map((t) => t.length).sort().join("")}`;
+      if (pos >= 26 || dead.has(key)) return null;
+      const tries = shuffle([...left, ...Array(spare).fill(null)]);
+      const seen = new Set();
+      for (const type of tries) {
+        const n = type?.length ?? 0;
+        if (seen.has(n)) continue;
+        seen.add(n);
+        if (!type) {
+          const rest = fill(pos + 1, left, spare - 1);
+          if (rest) return rest;
+        } else if (type.every((_, k) => free[pos + k])) {
+          const rest = fill(pos + n, left.filter((t) => t !== type), spare);
+          if (rest) {
+            shuffle(type).forEach((id, k) => { rest[String(id).toUpperCase()] = ALPHABET[pos + k]; });
+            return rest;
+          }
+        }
+      }
+      dead.add(key);
+      return null;
+    }
+    const spare = letters.length - types.flat().length;
+    return spare < 0 ? null : fill(0, types, spare);
+  }
+
   async function resolve() {
     const config = await load();
     const testOrderPerBlock = config.blocks.map((blockDef, i) => {
@@ -2796,12 +3020,13 @@ const BlockConfig = (() => {
     // Each block draws independently from the full major-class pool, unless
     // sameElementsAcrossBlocks: then one draw holds for the whole session, so a
     // role is the same family (base) in every block and only the variant changes.
+    const ownElements = config.elements.drawPerBlock ? drawElementsPerBlock(config) : null;
     const sessionMapping = rnd.sameElementsAcrossBlocks ? resolveRolesToMajorClasses(config) : null;
     // symbolsPerBase > 1: each role (base) gets that many distinct variants of its
     // family, sampled once per session; trials pick one with "symbol": 1..k.
     const k = config.elements.symbolsPerBase ?? 1;
     const sessionSymbols = k > 1
-      ? Object.fromEntries(roles.map((role) => [role, shuffle([1, 2, 3, 4]).slice(0, k)]))
+      ? Object.fromEntries(roles.map((role) => [role, (config.debug?.testMode ? [1, 2, 3, 4] : shuffle([1, 2, 3, 4])).slice(0, k)]))
       : null;
     // elements.randomSymbol (Exp 2c): one element per family, each with its own random
     // symbol, so no two elements look alike and labels don't share a digit.
@@ -2812,7 +3037,7 @@ const BlockConfig = (() => {
       const used = new Set(collectElementRoles({ blocks: [blockDef] }));
       return Object.fromEntries(Object.entries(map).filter(([role]) => used.has(role)));
     };
-    const roleToElementIdPerBlock = config.blocks.map((blockDef) => {
+    const roleToElementIdPerBlock = ownElements ?? config.blocks.map((blockDef) => {
       const rolesToMajorClasses = ownRoles(blockDef, sessionMapping ?? resolveRolesToMajorClasses(config));
       if (ownSymbol) {
         return Object.fromEntries(Object.entries(rolesToMajorClasses).map(([role, cls]) =>
@@ -2840,15 +3065,15 @@ const BlockConfig = (() => {
     const tutorial = resolveTutorial(config);
     const used = new Set(aliasMapsPerBlock.flatMap((aliasMap) => Object.values(aliasMap)));
     const usedElems = new Set(roleToElementIdPerBlock.flatMap((map) => Object.values(map)).map((id) => String(id).toUpperCase()));
-    const practice = resolvePractice(config, used, usedElems);
+    const practice = resolvePractice(config, used, usedElems, new Set(Object.values(roleToElementIdPerBlock[0] ?? {})));
 
     // elements.labels = "letters" (Exp 2c): each element is shown with a letter, not its
-    // id. Letters are drawn per session and say nothing about the symbol's family; the
+    // id. Letters are drawn per session and say nothing about the symbol's family (a block
+    // with "types" gets neighbouring letters within each type, below); the
     // blocks never share a letter (while there are enough), the practice uses the
     // leftovers first. No I or O (they read as 1 and 0).
     let labelsPerBlock = null;
     if (config.elements.labels === "letters") {
-      const LETTERS = [..."ABCDEFGHJKLMNPQRSTUVWXYZ"];
       const pool = shuffle(LETTERS);
       labelsPerBlock = roleToElementIdPerBlock.map((map) => {
         const ids = [...new Set(Object.values(map).map((id) => String(id).toUpperCase()))];
@@ -2862,6 +3087,56 @@ const BlockConfig = (() => {
       }
     }
 
+    // Blocks that name their "types" (Exp 2c): neighbouring letters within a type. No two
+    // blocks share a letter. The practice shares none either if there are enough; if not, it
+    // still shares none with block 1, which comes right after it.
+    if (config.elements.labels === "letters" && config.blocks.every((b) => b.types)) {
+      const typesPerBlock = config.blocks.map((b, i) => b.types.map((t) => t.map((role) => roleToElementIdPerBlock[i][role])));
+      // A type a block shares with an earlier one (sharedElements) gets its letters once.
+      const once = (types) => [...new Map(types.map((t) => [[...t].map(String).sort().join("|"), t])).values()];
+      const practiceTypes = practice && config.practice.lettersByGroup ? practice.groups : [];
+      let letters = drawLetterRuns(once([...typesPerBlock.flat(), ...practiceTypes]), LETTERS);
+      const pick = (ids) => Object.fromEntries(ids.map((id) => String(id).toUpperCase()).map((id) => [id, letters[id]]));
+      if (!letters) {
+        const all = once(typesPerBlock.flat());
+        letters = drawLetterRuns(all, LETTERS) ?? drawLetterRuns(all, [...LETTERS, "O"]) ?? drawLetterRuns(all, [...LETTERS, "O", "I"]);
+        if (!letters) throw new Error("The types don't fit in the alphabet with neighbouring letters");
+        const first = Object.values(pick(typesPerBlock[0].flat()));
+        const own = drawLetterRuns(practiceTypes, LETTERS.filter((l) => !first.includes(l)));
+        if (!own) throw new Error("The practice's types don't fit in the alphabet with neighbouring letters");
+        Object.assign(letters, own);
+      }
+      labelsPerBlock = typesPerBlock.map((types) => pick(types.flat()));
+      if (practiceTypes.length) practice.labels = pick(practiceTypes.flat());
+    }
+    // Test mode with elements.drawPerBlock: the design's own letter (role eA is "A").
+    if (config.elements.labels === "role") {
+      labelsPerBlock = roleToElementIdPerBlock.map((map) => Object.fromEntries(
+        Object.entries(map).map(([role, id]) => [String(id).toUpperCase(), role.slice(1)])));
+    }
+    // Test mode: an element's letter is its family's (A1 is "A").
+    if (config.elements.labels === "family") {
+      labelsPerBlock = roleToElementIdPerBlock.map((map) => Object.fromEntries(
+        Object.values(map).map((id) => [String(id).toUpperCase(), String(id).toUpperCase().replace(/\d+$/, "")])));
+    }
+
+    // A screen with several results lists them by letter, left to right as in the History.
+    const sortScreens = (trials, labels) => trials.filter((t) => t._trialType === "observation" && t.specs.length > 1)
+      .forEach((t) => {
+        const label = (id) => labels[String(id).toUpperCase()];
+        t.specs.sort((a, b) => byLabel(label(a.elems[0]), label(b.elems[0])));
+        t._meta.items.sort((a, b) => byLabel(label(a.elemId), label(b.elemId)));
+      });
+    if (labelsPerBlock) blocks.forEach((trials, i) => sortScreens(trials, labelsPerBlock[i]));
+    if (practice?.labels) {
+      sortScreens(practice.trials, practice.labels);
+      // The practice's types, as the Workbench shows them: each in order, and the boxes
+      // in order of their first letter.
+      const label = (id) => practice.labels[String(id).toUpperCase()];
+      practice.groups.forEach((g) => g.sort((a, b) => byLabel(label(a), label(b))));
+      practice.groups.sort((a, b) => byLabel(label(a[0]), label(b[0])));
+    }
+
     const debug = config.debug ?? {};
     const blockConditions = config.blocks.map(b => b.condition ?? null);
     const blockPhases = config.blocks.map(b => b.phase ?? null);
@@ -2869,6 +3144,13 @@ const BlockConfig = (() => {
     return {
       blocks, machineNamesPerBlock, roleToElementIdPerBlock, tutorial, practice, debug, blockConditions,
       blockPhases, blockMachineRoles, testOrderPerBlock, labelsPerBlock, randomization: rnd,
+      // "screens": "list" (Exp 2c): several results on one screen are a list to scroll.
+      screensAsList: config.screens === "list",
+      machinePool: config.machines.groups.flat(),  // every machine the config may draw
+      // elements.drawPerBlock: every block draws its own elements (some may be shared), so
+      // each is a part of its own.
+      partsOwnElements: Boolean(config.elements.drawPerBlock),
+      bonus: config.bonus ?? null,  // { minCorrect }: right predictions that earn the bonus
     };
   }
 
@@ -2879,10 +3161,11 @@ const BlockConfig = (() => {
    *   - elements: one random symbol from each of practice.majorClasses, shuffled
    *     across roles, so name order (the palette sorts by name) can't give the
    *     groups away. A symbol a block uses is never picked (Exp 2c: the practice
-   *     shares families with the blocks), and families the blocks don't use come first.
+   *     shares families with the blocks). Families the blocks don't use come first, then
+   *     those block 1 doesn't use: it comes right after the practice.
    * @returns {{ trials, machines, roleToElem, groups: string[][], machineRoles, aliasToMachineId } | null}
    */
-  function resolvePractice(config, usedMachineIds, usedElems = new Set()) {
+  function resolvePractice(config, usedMachineIds, usedElems = new Set(), firstBlock = new Set()) {
     const p = config.practice;
     if (!p) return null;
     const aliases = collectMachineAliases(p);
@@ -2897,14 +3180,14 @@ const BlockConfig = (() => {
       throw new Error(`Practice uses ${roles.length} elements but has only ${p.majorClasses.length} families`);
     }
     const freeSymbols = (f) => [1, 2, 3, 4].filter((v) => !usedElems.has(`${f}${v}`.toUpperCase()));
-    const inBlocks = (f) => freeSymbols(f).length < 4;
-    const families = [...shuffle(p.majorClasses.filter((f) => !inBlocks(f))),
-      ...shuffle(p.majorClasses.filter((f) => inBlocks(f) && freeSymbols(f).length))];
+    const inFirst = new Set([...firstBlock].map((id) => String(id).toUpperCase().replace(/\d+$/, "")));
+    const rank = (f) => (freeSymbols(f).length === 4 ? 0 : inFirst.has(f) ? 2 : 1);
+    const families = shuffle(p.majorClasses.filter((f) => freeSymbols(f).length)).sort((a, b) => rank(a) - rank(b));
     if (families.length < roles.length) {
       throw new Error(`Practice uses ${roles.length} elements but only ${families.length} families have a symbol left`);
     }
     const roleToElem = Object.fromEntries(
-      roles.map((role, i) => [role, `${families[i]}${shuffle(freeSymbols(families[i]))[0]}`]));
+      roles.map((role, i) => [role, `${families[i]}${shuffle(otherSymbols([1, 2, 3, 4].filter((v) => !freeSymbols(families[i]).includes(v))))[0]}`]));
 
     return {
       trials: buildBlockTrials(p, aliasToMachineId, roleToElem),
