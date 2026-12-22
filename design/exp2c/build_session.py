@@ -100,9 +100,10 @@ CHECKS = {
 # each mixed pair), so the tooltip says when the answer would be No.
 PRACTICE_ATTENTION = [("a", "b", "accept"), ("g", "h", "reject")]
 # A wrong answer gets a warning and a retry; the session ends when wrong answers exceed
-# this number. User, 2026-12-17: "tolerate up to 4 attention check failures" (the fifth
-# wrong answer ends it; a wrong answer on a retry counts too). None: never ends.
-ATTENTION_FAIL_LIMIT = 4
+# this number. User, 2026-12-17: "tolerate up to 4 attention check failures" (ten checks
+# then); 2026-12-22, five checks: "tolerate 2 attention check failures", so the third wrong
+# answer ends it (a wrong answer on a retry counts too). None: never ends.
+ATTENTION_FAIL_LIMIT = 2
 
 
 # Right predictions that earn the bonus. The user's rule is two of three (2026-12-17, when
@@ -123,13 +124,18 @@ BONUS_MIN_CORRECT = 6
 N_QUESTIONS = 10
 
 # Real participants (user, 2026-12-22): Prolific only. Exp 1's paid consent form ("Same as
-# Exp 1": $4, about 20 minutes, a $2 bonus, here for BONUS_MIN_CORRECT right predictions of
+# Exp 1": $4, about 20 minutes, a $2 bonus; since 2026-12-22 $3 and a $2 bonus, PAY below), here
+# for BONUS_MIN_CORRECT right predictions of
 # N_QUESTIONS), every entry saved to the server (exp2_* tables), Exp 1's debrief for
 # everyone, then Prolific's completion link. Test mode (?test=1) drops all of it and saves
 # nothing; it alone shows the pilot report (showProbeSummary).
-# Placeholder (user, 2026-12-22): Exp 2c's own Prolific code, to set before launch. While
-# None the last page says it's missing instead of sending people to Prolific.
-PROLIFIC_COMPLETION_CODE = None
+# Exp 2c's own Prolific completion code (user, 2026-12-22). Set to None, the last page says
+# it's missing instead of sending people to Prolific.
+PROLIFIC_COMPLETION_CODE = "C13OBGTX"  # user, 2026-12-22 (https://app.prolific.com/submissions/complete?cc=C13OBGTX)
+# Dollars, shown on the consent form (user, 2026-12-22: "$3 for base pay and $2 for bonus").
+PAY, BONUS_PAY = 3, 2
+# Minutes, shown on the consent form (user, 2026-12-22, after testing: "it takes about 15 minutes").
+MINUTES = 15
 
 
 def check_same(shown, x, y):
@@ -341,7 +347,8 @@ if __name__ == "__main__":
         print(f"  always {word}: {n} of {N_QUESTIONS} right" + (" (earns the bonus; accepted by the user)" if n >= BONUS_MIN_CORRECT else ""))
     pc.check_practice()
     write("exp2c", config(blocks, practice=practice_def(),
-                          participants={"consent": "paid", "prolificCompletionCode": PROLIFIC_COMPLETION_CODE},
+                          participants={"consent": "paid", "pay": PAY, "bonusPay": BONUS_PAY, "minutes": MINUTES,
+                                        "prolificCompletionCode": PROLIFIC_COMPLETION_CODE},
                           comment=GENERATED
           + "Exp 2c session, one History cell per screen: practice, then one hierarchy block (the second was dropped, "
             "2026-12-22). Roles eA..eL, "

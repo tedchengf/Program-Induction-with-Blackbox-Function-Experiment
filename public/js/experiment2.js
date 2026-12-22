@@ -2146,6 +2146,9 @@ function buildConsentPages(mode, opts = {}) {
   const bonusRule = opts.bonus
     ? `make at least ${WORDS[opts.bonus.minCorrect] ?? opts.bonus.minCorrect} correct predictions (out of ${WORDS[opts.bonus.of] ?? opts.bonus.of})`
     : "make at least three correct predictions";
+  // Pay in dollars (Exp 2c sets its own, user 2026-12-22: $3 and a $2 bonus); Exp 1's by default.
+  const pay = opts.pay ?? 4, bonusPay = opts.bonusPay ?? 2;
+  const minutes = opts.minutes ?? 20;  // Exp 2c: 15 (user, 2026-12-22)
   if (mode === "paid") {
     return [
       /* ── Page 1 ─────────────────────────────────────────────── */
@@ -2165,7 +2168,7 @@ function buildConsentPages(mode, opts = {}) {
 
        <div class="consent-section">
          <h3>Description of Study Procedures</h3>
-         <p>If you agree to participate, you will use a computer to complete a learning task. In this study, you will be given some observations of the machines' behavior, and in some trials you will be asked to submit your prediction about whether a machine will take/give some elements. You will be encouraged to make your prediction as accurate as possible, and several attention checks are implemented to ensure you understand your task accurately. This experiment takes around 20 minutes to complete.</p>
+         <p>If you agree to participate, you will use a computer to complete a learning task. In this study, you will be given some observations of the machines' behavior, and in some trials you will be asked to submit your prediction about whether a machine will take/give some elements. You will be encouraged to make your prediction as accurate as possible, and several attention checks are implemented to ensure you understand your task accurately. This experiment takes around ${minutes} minutes to complete.</p>
        </div>
 
        <div class="consent-section">
@@ -2182,7 +2185,7 @@ function buildConsentPages(mode, opts = {}) {
 
        <div class="consent-section">
          <h3>Compensation</h3>
-         <p>You will receive $4 for completing the study. However, if you perform well and ${bonusRule}, we will offer a bonus of $2. If you withdraw early or fail too many attention checks, no compensation will be provided.</p>
+         <p>You will receive $${pay} for completing the study. However, if you perform well and ${bonusRule}, we will offer a bonus of $${bonusPay}. If you withdraw early or fail too many attention checks, no compensation will be provided.</p>
        </div>
 
        <div class="consent-section">

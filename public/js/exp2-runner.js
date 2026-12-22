@@ -1551,7 +1551,8 @@
   if (participants) {
     const mode = participants.consent ?? "paid";
     Introduction.start(
-      buildConsentPages(mode, { bonus: bonus && { minCorrect: bonus.minCorrect, of: nPredictions } }),
+      buildConsentPages(mode, { bonus: bonus && { minCorrect: bonus.minCorrect, of: nPredictions },
+        pay: participants.pay, bonusPay: participants.bonusPay, minutes: participants.minutes }),
       () => {
         Exp2Server.start({
           mode,
