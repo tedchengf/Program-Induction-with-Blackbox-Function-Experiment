@@ -1,5 +1,6 @@
-"""Exp 2c plan: two hierarchy blocks, after a flat practice. Most of this text is about the
-first block; HIERARCHY2, below, has its own comment. This script encodes the
+"""Exp 2c plan: one hierarchy block, after a flat practice (user, 2026-12-22: "we are
+entirely doing away with part 2 ... Everything is on part 1"). HIERARCHY2, below, was the
+second block; it is kept as a record only, out of the session and unchecked. This script encodes the
 plan and checks it with the join/refine learner (design/exp2b/jr_sim.py).
 build_session.py builds the config, build_spreadsheet.py a workbook with the balance
 calculations as formulas. The conjunctive (overlapping types) design that was once block 2
@@ -19,6 +20,24 @@ Decisions (user, 2026-12-17, after testing the first version; commit 59ca316):
     elements (C D E) and all three are asked. Two right of three earns a bonus. Their
     outcomes are held back until the last one is answered, then shown one by one, so no
     outcome can change a later answer.
+  - User, 2026-12-22: "add some more prediction trials, which round up to a total of 10
+    predictions": M6.C M6.E M6.D M6.B M2.J M1.J M4.A (test mode's names). On top of the
+    three core questions: B on M6 (easy: A's type), J on M2 (easy: H and I's type, seen
+    alike on M4) and two controls, J on M1 and A on M4, whose elements no type of the
+    machine holds. Answers by accepts(): a machine accepts one group of the tree, made of
+    whole types, and is idle with everything else, as the test machine's truth always was.
+    In real sessions M6's four come first in a random order, then the other three in a
+    random order (build_session: shuffleGroup); test mode keeps the user's order.
+  - User, 2026-12-22, later: "after M6.B and M1.K, I also need M6.G", bonus 8 of 11. G on
+    M6 is easy (F's type, and F is shown active). No screen shows M1.K, so "M1.K" was read
+    as M1.J (kept); the total of 11 fits that reading. G joins M6's questions: test mode
+    asks C E D B G, real sessions shuffle M6's five, then the other three.
+  - User, 2026-12-22, after block 2 went: "I'd like to add M1.K M1.H". Both controls on M1
+    (it accepts A-E): idle, like J there. Ten questions; the others now come in the order
+    M2.J M1.J M4.A M1.K M1.H in test mode, shuffled in real sessions.
+  - User, 2026-12-22: "all control trials will always come after the actual 6 trials that
+    have a correct answer": M6's five (random order), then M2.J, then the four controls
+    (random order). Test mode: C E D B G, M2.J, M1.J M4.A M1.K M1.H.
 
 The tree (letters run A-L, left to right, so every type is a run of letters; test mode
 shows these same letters):
@@ -114,8 +133,14 @@ HIERARCHY = {
                  ("M3", O("A+ B+ C- D- E-")),
                  ("M4", O("K+ L+ H- I- J-")),
                  ("M5", O("C+ D+ E+ A- B-"))],
-    "tests": [("M6", O("A+ F+ K- L-"), "CDE", "ABCDEFG")],
-    "kinds": {"C": "critical", "D": "critical", "E": "critical"},
+    # Asked in the user's order (2026-12-22): C E D, then B, then G.
+    "tests": [("M6", O("A+ F+ K- L-"), "CEDBG", "ABCDEFG")],
+    "kinds": {"C": "critical", "D": "critical", "E": "critical", "B": "easy", "G": "easy"},
+    # Questions on training machines, after the test machine's (user, 2026-12-22): (machine,
+    # element, kind). The answers come from accepts(): J active on M2 (H I J are one type),
+    # J, K and H idle on M1 (it accepts A-E), A idle on M4 (it accepts K L).
+    "more": [("M2", "J", "easy"), ("M1", "J", "control"), ("M4", "A", "control"),
+             ("M1", "K", "control"), ("M1", "H", "control")],
     # C D E are last seen idle, so the latest result can't favour the tree's answer, and
     # K L are introduced (M4+) before M6 rejects them. The attention checks (build_session
     # CHECKS) need this order too: each compares two elements at a moment when every machine
@@ -134,6 +159,17 @@ QUESTION_KINDS = ("critical", "control", "easy")
 def tree_active(block):
     """Is the tree's answer active (the test machine accepts its elements) or idle?"""
     return block.get("answer", "active") == "active"
+
+
+def accepts(block, machine):
+    """What a machine accepts: the smallest group of the tree holding the whole types of its
+    active elements; it is idle with everything else. The test machine's truth follows this
+    rule (check() asserts it), and the questions on training machines ("more") take their
+    answers from it."""
+    rows = dict(block["training"]) | {n: s for n, s, *_ in block["tests"]}
+    active = {b for b, a in rows[machine] if a}
+    whole = set().union(*(set(t) for t in block["base_types"] if set(t) & active))
+    return set(Lattice(block["elements"], block["groups"]).close(whole))
 
 
 # Block 2 (user, 2026-12-17): the same principle with another tree. First [[A, B], [C, D]];
@@ -180,6 +216,7 @@ def tree_active(block):
 # times and F 3 of 4: every history leans against "idle".
 # The order comes from a search: every rule here, the five checks of build_session.py three
 # screens apart, M3's all-together result early (screen 4), and M9 first at screen 13.
+# NOT IN THE SESSION since 2026-12-22 (user: "we are entirely doing away with part 2").
 HIERARCHY2 = {
     "title": "Hierarchy block 2",
     "elements": "ABCDEFGHIKLMN",
@@ -201,7 +238,7 @@ HIERARCHY2 = {
     "base_types": ["AB", "CD", "E", "FG", "HI", "KL", "MN"],
     "fit": "idle",
 }
-BLOCKS = [HIERARCHY, HIERARCHY2]
+BLOCKS = [HIERARCHY]  # the session's blocks (HIERARCHY2 dropped, 2026-12-22)
 
 # Practice: two flat machines to watch (four groups: ab cd ef gh), one cell per screen,
 # then a third that shows a and g and asks about their partners b and h, which the
@@ -297,6 +334,8 @@ def predictions(block, order, neg, cls=Learner):
     for name, seq, asked, _ in order:
         L.observe_many(name, flat(seq))
         out[name] = {p: CODE[L.predict(name, p)] for p in asked}
+    for m, e, _ in block.get("more", ()):  # asked after the test machine's
+        out.setdefault(m, {})[e] = CODE[L.predict(m, e)]
     return out
 
 
@@ -516,6 +555,8 @@ def check(block):
     print(f"  {test}: accepts {names(truth)}; outcomes: "
           + ", ".join(f"{nm[e]} {'active' if v else 'idle'}" for e, v in outcomes.items()))
     print(f"  every machine, outcomes included, fits the tree (the test machine by its {block['fit']} side)")
+    assert accepts(block, test) == set(truth), f"{test}: its truth doesn't follow accepts()"
+    check_more(block, lat)
 
     # Balance
     assert 2 * sum(a for _, a in test_seq) == len(test_seq)
@@ -542,7 +583,43 @@ def check(block):
         "the latest result of a critical element gives the right answer"
     print("  training, per element (active/idle):", "  ".join(f"{nm[e]} {a}/{r}" for e, (a, r) in history.items()))
     print(f"  size: {len(block['elements'])} elements, {len(block['training']) + 1} machines, "
-          f"{len(results(block))} results on {len(screen_list(block))} screens, {len(asked)} questions\n")
+          f"{len(results(block))} results on {len(screen_list(block))} screens, "
+          f"{len(asked) + len(block.get('more', ()))} questions\n")
+
+
+def check_more(block, lat):
+    """The questions on training machines (block["more"]; user, 2026-12-22). Each is about an
+    element the machine hasn't shown. Its answer, from accepts(), must fit the tree with the
+    machine's results. An easy one is answered by its own type (an element of its type is on
+    the machine with that result); a control has no element of its type there, and the
+    other answer would cut across the tree."""
+    more = block.get("more", ())
+    if not more:
+        return
+    nm = block["names"]
+    rows = dict(block["training"])
+    models = {label: predictions(block, block["tests"], neg, cls) for label, cls, neg in MODELS}
+    for m, e, kind in more:
+        assert kind in QUESTION_KINDS and kind != "critical", f"{m} {e}: kind {kind}"
+        row = dict(rows[m])
+        assert e not in row, f"{m} has already shown {e}"
+        answer = e in accepts(block, m)
+        act, idl = {b for b, a in row.items() if a}, {b for b, a in row.items() if not a}
+        given, other = ((act | {e}, idl), (act, idl | {e})) if answer else ((act, idl | {e}), (act | {e}, idl))
+        assert fits(lat, *given, "active"), f"{m}: {e} {'active' if answer else 'idle'} cuts across the tree"
+        mates = [b for t in block["base_types"] if e in t for b in t if b in row]
+        if kind == "easy":
+            assert mates and all(row[b] == answer for b in mates), f"{m} {e}: its type doesn't answer it"
+        else:
+            assert not mates, f"{m} {e}: an element of its type is on the machine"
+            assert not fits(lat, *other, "active"), f"{m} {e}: the tree allows either answer"
+        past = [a for _, sq in block["training"] for b, a in sq if b == e]
+        lean = ("leaning neither way" if 2 * sum(past) == len(past) else
+                "leaning toward the answer" if (2 * sum(past) > len(past)) == answer else "leaning against the answer")
+        print(f"  {m} asks {nm[e]} ({kind}): {'active' if answer else 'idle'}"
+              + (f", like {' '.join(nm[b] for b in mates)} (its type)" if mates else ", none of its type on the machine")
+              + f"; before: {sum(past)} active / {len(past) - sum(past)} idle, {lean}; models: "
+              + "  ".join(f"{label} {WORDS[models[label][m][e]]}" for label, *_ in MODELS))
 
 
 def check_practice():
@@ -576,4 +653,4 @@ if __name__ == "__main__":
         check(b)
     check_practice()
     machines = len(PRACTICE["training"]) + 1 + sum(len(b["training"]) + 1 for b in BLOCKS)
-    print(f"machines in the session: {machines} of 18; elements: {' + '.join(str(len(b['elements'])) for b in BLOCKS)} + 8 (practice) of 80 symbols")
+    print(f"machines in the session: {machines}, from 19 pictures; elements: {' + '.join(str(len(b['elements'])) for b in BLOCKS)} + 8 (practice) of 80 symbols")

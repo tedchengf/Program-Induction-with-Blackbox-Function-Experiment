@@ -21,8 +21,14 @@
  * participants).
  *
  * Flow: cover story and instructions (Exp 1's alien machines) → practice →
- * main-task pages → blocks, each with its feedback question → done. No consent or
- * debriefing yet.
+ * main-task pages → blocks, each with its feedback question → done.
+ *
+ * Real participants (config "participants", Exp 2c; user 2026-12-22): Exp 1's paid consent
+ * form comes first, with the config's bonus rule; on "I Agree" the session starts on the
+ * server (exp2-server.js) and every logged entry is saved with the Workbench layout. At the
+ * end: the session is saved, Exp 1's debriefing page for everyone, then Prolific's
+ * completion link (participants.prolificCompletionCode; while it is unset the last page
+ * says so). Test mode has none of this.
  *
  * ?test=1 (2026-12-17) is the engine's test mode (testMode in experiment2.js): it opens
  * on the first block with nothing drawn at random and only the same-behaviour checks.
@@ -54,6 +60,8 @@
   const { debug, randomization = {} } = resolved;
 
   const skipIntro       = debug.skipIntro       ?? false;
+  // Real participants: consent, saving to the server, debrief, Prolific (testMode drops it).
+  const participants = debug.testMode ? null : resolved.participants;
   const skipTransitions = debug.skipTransitions ?? false;
   const { practice } = resolved;
   const nextBtn = document.getElementById("next-trial-btn");
@@ -126,6 +134,10 @@
   const newElements = (pos) => pos > 0 && (resolved.partsOwnElements || !sharesWithLast(pos));
   const separateParts = order.length > 1 && order.every((_, pos) => pos === 0 || newElements(pos));
   const nParts = order.length;
+  // One part (Exp 2c since 2026-12-22, "machinesPage"): it still opens on the page with its
+  // machines and elements, with no part number.
+  const machinesPage = Boolean(resolved.machinesPage) && nParts === 1;
+  const partPages = separateParts || machinesPage;
   const workbenchAtEnd = [];  // per position: the Workbench when that block ended
 
   /* ── Logging ─────────────────────────────────────────────────────────────── */
@@ -133,10 +145,100 @@
   const log = [];
   let currentBlock = null;
 
+  /* ── Saving to the server (real participants only; Exp2Server.active after consent) ── */
+
+  const SCALE_CODE = [2, 1, -1, -2];  // scale 1 "definitely active" = +2 ... 4 = -2, as in Exp 1
+  const rowsPerBlock = {};
+  const labelsOf = (block) => (block?.phase === "practice" ? practice?.labels
+    : resolved.labelsPerBlock?.[block?.configIndex]) ?? {};
+
+  /** One row of exp2_trials, in the form of Exp 1's trials table, plus Exp 2's columns. */
+  function trialRow(entry) {
+    const meta = entry._meta ?? {};
+    const block = entry._block ?? {};
+    const labels = labelsOf(block);
+    const label = (id) => (id == null ? null : labels[String(id).toUpperCase()] ?? null);
+    const roles = String(meta.role ?? "").split(",").filter(Boolean);
+    // Several elements: an observation screen's list, or the two of a pair check.
+    const elements = meta.items
+      ? meta.items.map((it) => ({ role: it.role, elemId: it.elemId, label: label(it.elemId), state: it.state }))
+      : meta.elemId2 ? [meta.elemId, meta.elemId2].map((id, i) => ({ role: roles[i] ?? null, elemId: id, label: label(id) }))
+      : null;
+    const isScale = entry.trialType === "probe" || entry.trialType === "prediction";
+    const correct = isScale ? entry.predictionCorrect ?? null
+      : entry.trialType === "attention_check" ? entry.attentionPassed ?? null : null;
+    const key = block.position ?? "none";
+    rowsPerBlock[key] = (rowsPerBlock[key] ?? 0) + 1;
+    const { sortTable, workbench, _block, ...rest } = entry;
+    return {
+      blockNum: block.position ?? null,  // 0: the practice; then the parts, in the order shown
+      blockCondition: block.condition ?? null,
+      phase: block.phase ?? null,
+      trialNum: rowsPerBlock[key],
+      trialType: entry.trialType,
+      segment: meta.segment ?? null,
+      testType: meta.testType ?? null,
+      machineSlot: entry.machine ?? null,
+      elementRole: meta.role ?? null,
+      elementId: meta.elemId ?? null,
+      displayLabel: elements ? elements.map((e) => e.label).join(",") : label(meta.elemId),
+      elements,
+      correctAnswer: meta.correctAnswer ?? null,
+      responseRaw: entry.response != null ? String(entry.response) : null,
+      responseCoded: isScale && typeof entry.response === "number" ? SCALE_CODE[entry.response - 1] ?? null
+        : entry.trialType === "attention_check" && correct != null ? Number(correct) : null,
+      correct,
+      critical: Boolean(meta.critical),
+      model: meta.model ?? null,
+      modelLocalNeg: meta.modelLocalNeg ?? null,
+      modelLargerGivesWay: meta.modelLargerGivesWay ?? null,
+      rtMs: entry.continueRT ?? entry.nextRT ?? null,
+      firstResponseMs: entry.firstScaleTime ?? null,
+      hoverLog: entry.hoverLog?.length ? JSON.stringify(entry.hoverLog) : null,
+      workbench: workbench ?? SortTable.layout(),
+      workbenchOpened: entry.workbenchUse?.opened ?? null,
+      workbenchOpenMs: entry.workbenchUse?.openMs ?? null,
+      entry: rest,
+    };
+  }
+
+  /** Log an entry and, for real participants, save it. */
+  function record(entry) {
+    log.push(entry);
+    if (Exp2Server.active) Exp2Server.trial(trialRow(entry));
+  }
+
+  /** Every block's role -> element -> letter (Exp 1's element_mappings); the practice is block 0. */
+  function saveMappings() {
+    const rows = (roleToElem, labels) => Object.entries(roleToElem ?? {}).map(([role, elemId]) => ({
+      role,
+      elementId: elemId,
+      displayLabel: labels?.[String(elemId).toUpperCase()] ?? null,
+      majorClass: String(elemId).replace(/\d+$/, ""),
+      minorVariant: parseInt(String(elemId).match(/\d+$/)?.[0] ?? "1", 10),
+    }));
+    if (practiceFirst) Exp2Server.mappings(0, "practice", rows(practice.roleToElem, practice.labels));
+    order.forEach((idx, pos) => Exp2Server.mappings(pos + 1, resolved.blockConditions[idx],
+      rows(resolved.roleToElementIdPerBlock[idx], resolved.labelsPerBlock?.[idx])));
+  }
+
   TrialRunner.onTrialComplete = (entry) => {
     entry._block = currentBlock;
-    // The Workbench right after every screen, so a session can be stepped through.
+    // The Workbench right after every screen, so a session can be stepped through; the
+    // layout has every box and element with its position (saved with the row).
     entry.sortTable = SortTable.snapshot();
+    entry.workbench = SortTable.layout();
+    // Whether the participant had the Workbench open on this screen before answering
+    // (user, 2026-12-22), measured before the page retracts it below: open when the screen
+    // came up, or opened on it; for how long; open at the moment of the answer.
+    const now = SortTable.openStats(), start = screenWorkbench ?? now;
+    entry.workbenchUse = {
+      opened: start.open || now.openings > start.openings,
+      openMs: Math.round(now.openMs - start.openMs),
+      openings: now.openings - start.openings,
+      openAtStart: start.open,
+      openAtAnswer: now.open,
+    };
     const isPrediction = entry.trialType === "probe" || entry.trialType === "prediction";
     if (isPrediction) showOutcome(entry);
     if (entry.trialType === "attention_check" && entry.attentionPassed) showCheckOutcome(entry);
@@ -144,8 +246,7 @@
     // workbench, so what comes next shows (user, 2026-12-10 and 2026-12-17). Logged as a
     // slide "by page".
     if ((isPrediction || entry.trialType === "attention_check") && SortTable.isOpen()) SortTable.close();
-    log.push(entry);
-    // TODO: POST to /api/trial when backend endpoint is ready for Exp 2
+    record(entry);
     const items = entry._meta?.items;
     if (items) {
       console.log("[exp2] trial: observation", entry.machine,
@@ -157,7 +258,11 @@
   };
   TrialRunner.onTerminated = () => {
     console.warn("[exp2] Session terminated.");
-    keepSession(buildSession());  // ended early (attention checks): keep what there is
+    const session = buildSession();
+    keepSession(session);  // ended early (attention checks): keep what there is
+    if (Exp2Server.active) {
+      Exp2Server.complete({ terminated: true, bonus: bonusResult(), workbenchEvents: SortTable.getEvents(), session });
+    }
   };
 
   /* ── Ledger (left panel) and multi-observation screens ───────────────────── */
@@ -393,9 +498,12 @@
   // Per-stage guidance (the practice's tooltips): called after each trial is drawn.
   // trialSeq counts trials started, so a delayed tooltip can tell it is still on its trial.
   let trialHook = null;
+  // The Workbench at the start of the screen on view (SortTable.openStats()).
+  let screenWorkbench = null;
   let trialSeq = 0;
 
   TrialRunner.onTrialStart = (trial, index) => {
+    screenWorkbench = SortTable.openStats();
     if (currentBlock?.phase === "practice" && index === TrialRunner.length - 1) {
       document.getElementById("next-trial-btn").textContent = "Continue";
     }
@@ -601,7 +709,7 @@
     ? `<h2>Attention Checks</h2>
      ${pairsOnly
     ? `<p><strong>Attention checks</strong> show you two elements and ask whether they have behaved the
-     same way on every machine so far. The answer is always in your History on the left. Let's
+     same way on every machine that has tested both. The answer is always in your History on the left. Let's
      practice with ${word(practiceStage("attention").length)}.</p>`
     : `<p><strong>Attention checks</strong> ask about results you've <em>already seen</em>, so the
      answer is always in your History on the left. There are two kinds: ${word(practiceStage("attention").length)} practice checks
@@ -621,8 +729,8 @@
      ${binaryPreview}
      <h3>Did these two elements behave the same way?</h3>`}
      <p>${pairsOnly ? "Each one" : "The second kind"} shows two elements and asks whether they have behaved the same way on
-     every machine so far. Click <strong>Yes</strong> if each machine did the same thing with
-     both of them, or <strong>No</strong> if some machine treated them differently. Hover over
+     every machine that has tested both. Click <strong>Yes</strong> if each of those machines did the same
+     thing with both of them, or <strong>No</strong> if one of them treated them differently. Hover over
      each element to find its entries in the History.</p>
      <div class="intro-binary-preview is-pair">
        <button class="binary-btn binary-btn--accept" type="button" disabled>Yes</button>
@@ -746,9 +854,9 @@
     const elems = [...new Set(Object.values(resolved.roleToElementIdPerBlock[idx]).map((id) => String(id).toUpperCase()))]
       .sort((a, b) => label(a).localeCompare(label(b)));
     const cols = machines.length <= 4 ? machines.length : Math.ceil(machines.length / 2);
-    return `<h2>Part ${pos + 1} of ${nParts}</h2>
+    return `<h2>${nParts > 1 ? `Part ${pos + 1} of ${nParts}` : "The Machines"}</h2>
       <p>${pos > 0 ? `This part is <strong>not related</strong> to ${pos > 1 ? "the earlier parts" : "part 1"}, so you can
-        forget what you learned there. ` : ""}The machines and elements in this part:</p>
+        forget what you learned there. ` : ""}The machines and elements in ${nParts > 1 ? "this part" : "this investigation"}:</p>
       <div class="part-machines" style="--cols: ${cols}">${machines.map((m) =>
         `<div class="part-machine" title="${Experiment.machineDisplayName(m)}">
           <img class="pm-machine" src="${Experiment.machineSrc(m, "r")}" alt="${Experiment.machineDisplayName(m)}" draggable="false">
@@ -759,7 +867,7 @@
   }
 
   function transitionPage(pos) {
-    if (separateParts) return [partPage(pos)];
+    if (partPages) return [partPage(pos)];
     const phase = phases[order[pos]];
     const firstTest = phase === "test" && phases[order[pos - 1]] !== "test";
     if (firstTest) {
@@ -843,9 +951,9 @@
           onEnter() { ids.forEach((id) => Tutorial.forceHighlight(id)); },
           onLeave() { Tutorial.clearForcedHighlights(); },
           text: `${pairsOnly ? "An <strong>attention check</strong>" : "The second kind of attention check"}: have these
-                 two elements behaved the same way on every machine so far? Both are highlighted in the <strong>History</strong> — compare their entries.` },
+                 two elements behaved the same way on every machine that has tested both? Both are highlighted in the <strong>History</strong> — compare their entries.` },
         { target: "#binary-response-container", position: "top", padding: 12,
-          text: `Every machine did the same thing with both of them, so select <strong>Yes</strong>, then press
+          text: `Every machine that tested them did the same thing with both, so select <strong>Yes</strong>, then press
                  Continue. If even one machine had treated them differently, the answer would be
                  <strong>No</strong>.` },
       ]);
@@ -983,7 +1091,7 @@
     ], {
       eyebrow: "Types",
       onDone: (tourLog) => {
-        log.push({ trialType: "practice_types", _block: currentBlock, tour: tourLog });
+        record({ trialType: "practice_types", _block: currentBlock, tour: tourLog });
         // The boxes stay for the predictions; the workbench opens again on each one.
         SortTable.close();
         Guide.hide();
@@ -1111,7 +1219,7 @@
       onDone: (tourLog) => {
         if (practiceSort) { startSort(tourLog, onDone); return; }
         // No sort-and-reveal (Exp 2c, for now): on to the prediction practice.
-        log.push({ trialType: "practice_tour", _block: currentBlock, tour: tourLog });
+        record({ trialType: "practice_tour", _block: currentBlock, tour: tourLog });
         endInterlude("practice_predict");
         onDone();
       },
@@ -1160,7 +1268,7 @@
         tour: tourLog,
         events: SortTable.getEvents().filter((e) => e.phase === "practice_sort"),
       };
-      log.push(entry);
+      record(entry);
       console.log("[exp2] practice sort:", `score ${entry.score}`,
         `${entry.exactGroups}/${groups.length} groups exact`, snapshot);
       startReveal(entry, beh, watched, onDone);
@@ -1222,6 +1330,7 @@
       savedAt: new Date().toISOString(),
       config: window.CONFIG_PATH ?? null,
       testMode: Boolean(debug.testMode),
+      pid: Exp2Server.pid,  // the server's id for this session (real participants)
       bonus: bonusResult(),
       historyOrder: "label",  // cells sorted by the letter shown (before 2026-12-17: as they came)
       page: location.pathname + location.search,
@@ -1277,6 +1386,13 @@
     const session = buildSession();
     keepSession(session);
     console.log("[exp2] session:", session);
+    if (participants) {
+      if (Exp2Server.active) {
+        Exp2Server.complete({ terminated: false, bonus: bonusResult(), workbenchEvents: SortTable.getEvents(), session });
+      }
+      showDebrief();
+      return;
+    }
     Introduction.showEndScreen(
       `<h2>All Done</h2>
        <p>Thank you for your participation. You may now close this window.</p>`);
@@ -1292,6 +1408,38 @@
           h("button", { type: "button", class: "pilot-btn", text: "Download session file", onclick: () => downloadSession(session) }),
           h("a", { class: "pilot-btn is-primary", href: "exp2-viewer.html?session=last", target: "_blank", rel: "noopener", text: "Open in viewer" }))),
       SessionReport.summary(session)));
+  }
+
+  /** Exp 1's debriefing page, for everyone (user, 2026-12-22), then the way back to Prolific. */
+  function showDebrief() {
+    Introduction.showEndScreen(buildDebriefPage());
+    document.querySelector(".debrief-ack-btn").addEventListener("click", () => {
+      if (Exp2Server.active) Exp2Server.debriefed();
+      showFinish();
+    }, { once: true });
+  }
+
+  function showFinish() {
+    const code = participants?.prolificCompletionCode;
+    if (!code) {
+      Introduction.showEndScreen(
+        `<h2>All Done</h2>
+         <p>Thank you for your participation. You may now close this window.</p>
+         <p class="placeholder-note">[For the researchers: the Prolific completion code isn't set yet
+         (PROLIFIC_COMPLETION_CODE in design/exp2c/build_session.py), so this page can't send
+         participants back to Prolific.]</p>`);
+      return;
+    }
+    const url = `https://app.prolific.com/submissions/complete?cc=${encodeURIComponent(code)}`;
+    Introduction.showEndScreen(
+      `<h2>All Done</h2>
+       <p>Thank you for your participation.</p>
+       <p>You will be redirected to Prolific in a few seconds. If you are not redirected automatically,
+          <a href="${url}">click here</a>.</p>`);
+    // As Exp 1 (4 s), but not before everything is saved (at most 15 s more).
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    Promise.all([wait(4000), Promise.race([Exp2Server.flush(), wait(15000)])])
+      .then(() => { window.location.href = url; });
   }
 
   const REFLECTION_QUESTION = "How did you decide on your predictions? Did you notice that two types of "
@@ -1353,8 +1501,8 @@
         question,
         text: document.getElementById("reflection-text").value.trim(),
       };
-      log.push(reflection);
-      // TODO: POST the session when the Exp 2 backend endpoint exists.
+      record(reflection);
+      if (Exp2Server.active) Exp2Server.reflection(part ?? 1, reflection.text);
       console.log("[exp2] reflection:", part ? `part ${part}:` : "", reflection.text);
       onDone();
     }, { once: true });
@@ -1376,10 +1524,11 @@
       return;
     }
     const start = () => launchBlock(pos, () => afterBlock(pos));
-    if (skipTransitions || (pos === 0 && !separateParts)) {
+    if (skipTransitions || (pos === 0 && !partPages)) {
       start();
     } else {
-      Introduction.start(transitionPage(pos), start, { finalButton: separateParts ? `Start part ${pos + 1}` : "Continue" });
+      Introduction.start(transitionPage(pos), start,
+        { finalButton: separateParts ? `Start part ${pos + 1}` : machinesPage ? "Start" : "Continue" });
     }
   }
 
@@ -1388,12 +1537,40 @@
     ? () => runPractice(() => Introduction.start(mainPages, startMain, { finalButton: "Begin the investigation" }))
     : startMain;
 
-  // No consent yet (buildConsentPages in experiment2.js has Exp 1's form).
-  if (skipIntro) {
-    document.getElementById("intro-overlay").classList.add("hidden");  // the page starts covered by it
-    afterIntro();
+  function beginTask() {
+    if (skipIntro) {
+      document.getElementById("intro-overlay").classList.add("hidden");  // the page starts covered by it
+      afterIntro();
+    } else {
+      Introduction.start(introPages, afterIntro, { finalButton: practiceFirst ? "Start the practice" : "Begin" });
+    }
+  }
+
+  // Real participants: Exp 1's paid consent form first (user, 2026-12-22), with this
+  // config's bonus rule. Nothing is saved before "I Agree".
+  if (participants) {
+    const mode = participants.consent ?? "paid";
+    Introduction.start(
+      buildConsentPages(mode, { bonus: bonus && { minCorrect: bonus.minCorrect, of: nPredictions } }),
+      () => {
+        Exp2Server.start({
+          mode,
+          config: new URLSearchParams(location.search).get("config"),
+          blockOrder: order.map((i) => resolved.blockConditions[i] ?? i).join(","),
+        });
+        saveMappings();
+        beginTask();
+      },
+      {
+        finalButton: "I Agree to Participate",
+        exitButton: "Decline & Exit",
+        onExit: () => Introduction.showEndScreen(
+          `<h2>Thank You</h2>
+           <p>You have chosen not to participate in this study. You may close this window.</p>`),
+      },
+    );
   } else {
-    Introduction.start(introPages, afterIntro, { finalButton: practiceFirst ? "Start the practice" : "Begin" });
+    beginTask();
   }
 
 })();

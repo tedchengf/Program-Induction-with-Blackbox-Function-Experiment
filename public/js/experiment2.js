@@ -1105,6 +1105,7 @@ const TrialRunner = (() => {
     binaryBtns.forEach((b) => { b.classList.remove("selected"); b.disabled = false; });
     currentResponse = null;
     firstScaleTime = null;
+    scaleChangeLog = [];  // was missing: a check's log carried earlier screens' answers (fixed 2026-12-22)
   }
 
   function showScale() {
@@ -1175,7 +1176,9 @@ const TrialRunner = (() => {
       cards.append(card);
     });
     const caption = Object.assign(document.createElement("p"), {
-      className: "pair-caption", textContent: "Have these two elements behaved the same way on every machine so far?",
+      // Only machines that tested both count (user, 2026-12-22); the plan asks a pair only
+      // when every machine so far has tested both or neither (build_session check_same).
+      className: "pair-caption", textContent: "Have these two elements behaved the same way on every machine that has tested both?",
     });
     wrap.append(cards, caption);
     document.getElementById("machine-canvas")?.append(wrap);
@@ -1348,7 +1351,7 @@ const TrialRunner = (() => {
         const caption = document.querySelector("#machine-canvas .pair-question .pair-caption");
         caption?.replaceChildren(Object.assign(document.createElement("span"), {
           className: "caption-status caption-status--good",
-          textContent: `Correct! They ${expected === "accept" ? "have" : "haven't"} behaved the same way on every machine.`,
+          textContent: `Correct! They ${expected === "accept" ? "have" : "haven't"} behaved the same way on every machine that tested both.`,
         }));
       } else {
         Experiment.clearCanvas();
@@ -2024,7 +2027,7 @@ const TrialGenerators = (() => {
 
   /**
    * Exp 2c's second kind of attention check: have two elements behaved the same way
-   * on every machine so far? No machine; answered Yes ("accept") or No ("reject").
+   * on every machine that has tested both? No machine; answered Yes ("accept") or No ("reject").
    */
   function sameCheck(elemA, elemB, same, opts = {}) {
     return {
@@ -2035,12 +2038,12 @@ const TrialGenerators = (() => {
       _isTutorial:  opts.isTutorial  ?? false,
       type: "question",
       title: opts.title ?? "Attention Check",
-      preamble: opts.preamble ?? "Have these two elements behaved the same way on every machine so far?",
+      preamble: opts.preamble ?? "Have these two elements behaved the same way on every machine that has tested both?",
       question: {
         machine: null,
         elem: elemA,
         elem2: elemB,
-        caption: [t("Have "), e(elemA), t(" and "), e(elemB), t(" behaved the same way on every machine so far?")],
+        caption: [t("Have "), e(elemA), t(" and "), e(elemB), t(" behaved the same way on every machine that has tested both?")],
       },
       specs: [],
     };
@@ -2121,7 +2124,28 @@ const PageHelpers = (() => {
  * @param {Record<string,string>} roleToElementId — e.g. { eA: "D1", eB: "B1", ... }
  * @param {string[][]} resolved.machineNamesPerBlock — e.g. [["m1","m2","m3"], ...]
  */
-function buildConsentPages(mode) {
+/** Exp 1's debriefing page, with its "I Acknowledge" button (.debrief-ack-btn). */
+function buildDebriefPage() {
+  return `<h2>Debriefing</h2>
+           <p style="font-size:0.85rem;color:rgba(11,19,36,0.5);margin-bottom:14px;">Program Induction with Black-Box Functions &nbsp;·&nbsp; IRB-FY2026-11540</p>
+           <p>In this study, we investigated how humans learn to create hierarchical organization of concepts purely from the causal information of the objects. Hierarchical organization of concepts is important for efficient encoding of our experiences and provides important structure for generalizing observations and planning future actions. However, few studies in the literature investigate the formation of such hierarchies. In this study, we hypothesized that humans demonstrate a simplicity bias in this hierarchical organization, reusing existing concepts in the hierarchy until the observation conflicts with the prediction of the hierarchy. This conflict drives the learner to refine the existing structure, often creating new sub-concepts that will grow the hierarchy. In this experiment, you have encountered many instances where we ask you to predict a machine's behavior on some object, and we will use your prediction to analyze the extent to which you are reusing existing categories.</p>
+           <p style="margin-top:12px;"><em>For advanced students:</em> This experiment provides critical data to fit our formal program induction model. Specifically, we approach this learning problem from the angle of a hard generalization task: although the system usually comes with a set of known functions, their actual intensions — and hence domains and ranges — are unknown and have to be inferred from their behavior with respect to the objects they transform. However, the amount of objects these functions interact with can be very large or even unbounded, so learners need to find a structured way to organize the scarce observations and generalize them to other objects/functions. Our proposed model is based on the Language of Thought (LoT) framework: we treat learning as a program induction process that induces programs (formal, rule-based descriptions) of various causal functions from observations. Being computational level models, their execution relies on enumerating a mind-numbing amount of possible hypotheses that is intractable to the conscious mind. Our attempt here is to give an algorithmic program induction model that utilizes some level of external semantics to render the inference problem tractable. Here's our core intuition: our analysis finds the common ground between two categorical representations of objects: the first set comes from domain-general features of objects (e.g., categories and taxonomies); the second set comes from domain-specific affordances of objects (i.e., whether two objects have the same behavior under some causal functions). We generalize observations of objects aggressively along their features, but refine our category representation when the function's behavior contradicts our predictions. If the two categorical representations overlap, we can converge to their optimal middle ground with this iterative refinement process.</p>
+           <div class="consent-agreement" style="margin-top:20px;">
+             <em>I feel that I have been adequately debriefed about the nature of the study. The investigator has explained the purposes of the research to me, and I feel that any questions I have asked were satisfactorily answered.</em>
+           </div>
+           <button type="button" class="debrief-ack-btn">I Acknowledge</button>`;
+}
+
+/**
+ * Exp 1's consent form. opts.bonus (Exp 2c, user 2026-12-22: "Same as Exp 1"): the bonus
+ * rule, { minCorrect, of }, put into the paid form's compensation text in place of Exp 1's
+ * "at least three correct predictions".
+ */
+function buildConsentPages(mode, opts = {}) {
+  const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const bonusRule = opts.bonus
+    ? `make at least ${WORDS[opts.bonus.minCorrect] ?? opts.bonus.minCorrect} correct predictions (out of ${WORDS[opts.bonus.of] ?? opts.bonus.of})`
+    : "make at least three correct predictions";
   if (mode === "paid") {
     return [
       /* ── Page 1 ─────────────────────────────────────────────── */
@@ -2158,7 +2182,7 @@ function buildConsentPages(mode) {
 
        <div class="consent-section">
          <h3>Compensation</h3>
-         <p>You will receive $4 for completing the study. However, if you perform well and make at least three correct predictions, we will offer a bonus of $2. If you withdraw early or fail too many attention checks, no compensation will be provided.</p>
+         <p>You will receive $4 for completing the study. However, if you perform well and ${bonusRule}, we will offer a bonus of $2. If you withdraw early or fail too many attention checks, no compensation will be provided.</p>
        </div>
 
        <div class="consent-section">
@@ -2573,12 +2597,15 @@ const BlockConfig = (() => {
   function testMode(config) {
     const randomization = Object.fromEntries(Object.entries(config.randomization ?? {})
       .map(([key, value]) => [key, key === "sameElementsAcrossBlocks" ? value : false]));
-    const { practice, ...rest } = config;
+    // No consent, no saving to the server, no debrief (user, 2026-12-22: "The test version
+    // we use to test it don't need to get hooked up to the backend"), and the pilot report.
+    const { practice, participants, ...rest } = config;
     return {
       ...rest,
       randomization,
       elements: { ...config.elements, randomSymbol: false, ...(config.elements.labels === "letters" && { labels: config.elements.drawPerBlock ? "role" : "family" }) },
-      debug: { ...config.debug, testMode: true, skipIntro: true, skipPractice: true, skipTutorial: true, attentionFailLimit: Infinity },
+      debug: { ...config.debug, testMode: true, skipIntro: true, skipPractice: true, skipTutorial: true, attentionFailLimit: Infinity,
+        showProbeSummary: true },
       blocks: config.blocks.map((b) => ({ ...b, trials: b.trials.filter((t) => t.type !== "attentionCheck") })),
     };
   }
@@ -2720,7 +2747,7 @@ const BlockConfig = (() => {
     };
 
     const built = blockDef.trials.map((t) => {
-      // Have two elements behaved the same way on every machine so far? (no machine)
+      // Have two elements behaved the same way on every machine that has tested both? (no machine)
       if (t.type === "sameCheck") {
         const [a, b] = t.elementRoles.map((role) => lookupElem(role));
         counters["Attention Check"] = (counters["Attention Check"] ?? 0) + 1;
@@ -2862,10 +2889,12 @@ const BlockConfig = (() => {
    * Shuffle probes within each run of consecutive probes on the same machine
    * and in the same "round" (Exp 2b: round 1 asks one symbol of each target,
    * round 2 the other). Probes never move to another machine or round.
+   * Consecutive probes with the same "shuffleGroup" form one run whatever their
+   * machines (Exp 2c, 2026-12-22: questions on several training machines).
    */
   function shuffleProbes(trials) {
     const out = [...trials];
-    const key = (t) => (t?.type === "probe" ? `${t.machineSlot}|${t.round ?? ""}` : null);
+    const key = (t) => (t?.type === "probe" ? t.shuffleGroup ?? `${t.machineSlot}|${t.round ?? ""}` : null);
     for (let start = 0; start < out.length;) {
       let end = start + 1;
       if (key(out[start]) !== null) while (end < out.length && key(out[end]) === key(out[start])) end++;
@@ -3150,7 +3179,12 @@ const BlockConfig = (() => {
       // elements.drawPerBlock: every block draws its own elements (some may be shared), so
       // each is a part of its own.
       partsOwnElements: Boolean(config.elements.drawPerBlock),
+      // Exp 2c with one part (2026-12-22): its machines-and-elements page still comes first.
+      machinesPage: Boolean(config.machinesPage),
       bonus: config.bonus ?? null,  // { minCorrect }: right predictions that earn the bonus
+      // Real participants (Exp 2c, user 2026-12-22): consent form, saving to the server,
+      // debrief, Prolific's completion link. Test mode drops it (testMode below).
+      participants: config.participants ?? null,
     };
   }
 
@@ -3624,14 +3658,7 @@ const BlockConfig = (() => {
       } else {
         // Step 2 (credit): debrief
         Introduction.showEndScreen(
-          `<h2>Debriefing</h2>
-           <p style="font-size:0.85rem;color:rgba(11,19,36,0.5);margin-bottom:14px;">Program Induction with Black-Box Functions &nbsp;·&nbsp; IRB-FY2026-11540</p>
-           <p>In this study, we investigated how humans learn to create hierarchical organization of concepts purely from the causal information of the objects. Hierarchical organization of concepts is important for efficient encoding of our experiences and provides important structure for generalizing observations and planning future actions. However, few studies in the literature investigate the formation of such hierarchies. In this study, we hypothesized that humans demonstrate a simplicity bias in this hierarchical organization, reusing existing concepts in the hierarchy until the observation conflicts with the prediction of the hierarchy. This conflict drives the learner to refine the existing structure, often creating new sub-concepts that will grow the hierarchy. In this experiment, you have encountered many instances where we ask you to predict a machine's behavior on some object, and we will use your prediction to analyze the extent to which you are reusing existing categories.</p>
-           <p style="margin-top:12px;"><em>For advanced students:</em> This experiment provides critical data to fit our formal program induction model. Specifically, we approach this learning problem from the angle of a hard generalization task: although the system usually comes with a set of known functions, their actual intensions — and hence domains and ranges — are unknown and have to be inferred from their behavior with respect to the objects they transform. However, the amount of objects these functions interact with can be very large or even unbounded, so learners need to find a structured way to organize the scarce observations and generalize them to other objects/functions. Our proposed model is based on the Language of Thought (LoT) framework: we treat learning as a program induction process that induces programs (formal, rule-based descriptions) of various causal functions from observations. Being computational level models, their execution relies on enumerating a mind-numbing amount of possible hypotheses that is intractable to the conscious mind. Our attempt here is to give an algorithmic program induction model that utilizes some level of external semantics to render the inference problem tractable. Here's our core intuition: our analysis finds the common ground between two categorical representations of objects: the first set comes from domain-general features of objects (e.g., categories and taxonomies); the second set comes from domain-specific affordances of objects (i.e., whether two objects have the same behavior under some causal functions). We generalize observations of objects aggressively along their features, but refine our category representation when the function's behavior contradicts our predictions. If the two categorical representations overlap, we can converge to their optimal middle ground with this iterative refinement process.</p>
-           <div class="consent-agreement" style="margin-top:20px;">
-             <em>I feel that I have been adequately debriefed about the nature of the study. The investigator has explained the purposes of the research to me, and I feel that any questions I have asked were satisfactorily answered.</em>
-           </div>
-           <button type="button" class="debrief-ack-btn">I Acknowledge</button>`
+          buildDebriefPage()
         );
         // Step 3 (credit): close message
         document.querySelector(".debrief-ack-btn").addEventListener("click", () => {

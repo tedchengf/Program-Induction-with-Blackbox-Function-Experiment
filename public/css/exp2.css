@@ -1206,3 +1206,13 @@ body.exp2-interlude #experiment-container {
   font-weight: 700;
   color: #1e293b;
 }
+
+/* The last page while Exp 2c's Prolific completion code isn't set (user, 2026-12-22). */
+.placeholder-note {
+  margin-top: 16px;
+  padding: 8px 12px;
+  border: 1px dashed rgba(170, 40, 40, 0.6);
+  border-radius: 6px;
+  color: rgb(140, 30, 30);
+  font-size: 0.85rem;
+}

@@ -381,7 +381,7 @@ const SessionReport = (() => {
       return h("div", { class: "rpt-screen" },
         h("p", { class: "rpt-eyebrow", text: `${where} · attention check (same behaviour)` }),
         h("p", { class: "rpt-question" }, "Have ", token(entry._meta.elemId, look), " and ", token(entry._meta.elemId2, look),
-          " behaved the same way on every machine so far?"),
+          " behaved the same way on every machine that has tested both?"),
         chips([
           ["Answer", answer],
           ["Correct answer", entry._meta.correctAnswer === "same" ? "Yes" : "No"],

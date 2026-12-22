@@ -4,15 +4,15 @@
 1. Machines and elements
 Machine,Test-mode machine,Kind,A,B,C,D,E,F,G,H,I,J,K,L
 Type,,,AB,AB,CDE,CDE,CDE,FG,FG,HIJ,HIJ,HIJ,KL,KL
-M1,1,training,active,active,active,active,active,idle,idle,,,,,
-M2,2,training,idle,idle,idle,idle,idle,idle,idle,active,active,,,
+M1,1,training,active,active,active,active,active,idle,idle,asked: idle,,asked: idle,asked: idle,
+M2,2,training,idle,idle,idle,idle,idle,idle,idle,active,active,asked: active,,
 M3,3,training,active,active,idle,idle,idle,,,,,,,
-M4,4,training,,,,,,,,idle,idle,idle,active,active
+M4,4,training,asked: idle,,,,,,,idle,idle,idle,active,active
 M5,5,training,idle,idle,active,active,active,,,,,,,
-M6,6,test,active,,asked: active,asked: active,asked: active,active,,,,,idle,idle
+M6,6,test,active,asked: active,asked: active,asked: active,asked: active,active,asked: active,,,,idle,idle
 
 2. Sequence
-Predictions come in a random order in real sessions; the outcomes follow in the order asked.
+"Real sessions ask the test machine's questions first, in a random order, then the other questions with a clear answer, then the controls in a random order; test mode keeps the order below. The outcomes follow in the order asked."
 Step,Screen,Machine,Test-mode machine,Result,Elements,First time shown
 1,observation 1,M1,1,active,A B C D E,A B C D E
 2,observation 2,M2,2,idle,A B C D E F G,F G
@@ -32,8 +32,22 @@ Step,Screen,Machine,Test-mode machine,Result,Elements,First time shown
 16,observation 12,M6,6,active,A F,
 17,attention check: have these behaved the same way?,,,right answer: No,B and C,
 18,prediction,M6,6,asked,C,
-19,prediction,M6,6,asked,D,
-20,prediction,M6,6,asked,E,
-21,outcome (after the last prediction),M6,6,active,C,
-22,outcome (after the last prediction),M6,6,active,D,
-23,outcome (after the last prediction),M6,6,active,E,
+19,prediction,M6,6,asked,E,
+20,prediction,M6,6,asked,D,
+21,prediction,M6,6,asked,B,
+22,prediction,M6,6,asked,G,
+23,prediction,M2,2,asked,J,
+24,prediction,M1,1,asked,J,
+25,prediction,M4,4,asked,A,
+26,prediction,M1,1,asked,K,
+27,prediction,M1,1,asked,H,
+28,outcome (after the last prediction),M6,6,active,C,
+29,outcome (after the last prediction),M6,6,active,E,
+30,outcome (after the last prediction),M6,6,active,D,
+31,outcome (after the last prediction),M6,6,active,B,
+32,outcome (after the last prediction),M6,6,active,G,
+33,outcome (after the last prediction),M2,2,active,J,
+34,outcome (after the last prediction),M1,1,idle,J,
+35,outcome (after the last prediction),M4,4,idle,A,
+36,outcome (after the last prediction),M1,1,idle,K,
+37,outcome (after the last prediction),M1,1,idle,H,

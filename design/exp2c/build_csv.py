@@ -1,9 +1,9 @@
-"""Write one CSV per part of the Exp 2c session (user, 2026-12-17), read from the session file
+"""Write one CSV per part of the Exp 2c session (user, 2026-12-17; one part since 2026-12-22,
+"we are entirely doing away with part 2"), read from the session file
 the experiment runs (public/data/blocks-config-exp2c.json; run build_session.py first after a
 design change):
 
   design/exp2c/exp2c-part1.csv
-  design/exp2c/exp2c-part2.csv
 
 Each has two tables, one under the other:
   1. Machines and elements: what each machine did with each element it shows (active or
@@ -15,8 +15,8 @@ Each has two tables, one under the other:
      elements that appear for the first time on that screen.
 
 Letters are the design's names, as test mode (?test=1) shows them; real sessions draw random
-letters. Machines: the design's name (M1 ...) and the number test mode shows (part 2 goes on
-from part 1's numbers; real sessions draw random pictures).
+letters. Machines: the design's name (M1 ...) and the number test mode shows (real sessions
+draw random pictures).
 
 Run:  python3 design/exp2c/build_csv.py
 """
@@ -67,7 +67,11 @@ def part_rows(n, block, plan, first_number):
                      *(shown[alias].get(e, "") for e in elements)])
 
     rows += [[], ["2. Sequence"],
-             ["Predictions come in a random order in real sessions; the outcomes follow in the order asked."],
+             [("Real sessions ask the test machine's questions first, in a random order, then the other questions "
+               "with a clear answer, then the controls in a random order; test mode keeps the order below. "
+               if any(t.get("shuffleGroup") for t in probes)
+               else "Predictions come in a random order in real sessions. ")
+              + "The outcomes follow in the order asked."],
              ["Step", "Screen", "Machine", "Test-mode machine", "Result", "Elements", "First time shown"]]
     seen, step, obs = set(), 0, 0
     for t in block["trials"]:
@@ -103,7 +107,7 @@ def part_rows(n, block, plan, first_number):
 
 if __name__ == "__main__":
     config = json.loads(CONFIG.read_text())
-    assert [b["condition"] for b in config["blocks"]] == ["exp2c_hierarchy", "exp2c_hierarchy2"]
+    assert [b["condition"] for b in config["blocks"]] == ["exp2c_hierarchy"]
     first = 1
     for n, (block, plan) in enumerate(zip(config["blocks"], pc.BLOCKS), 1):
         rows, used = part_rows(n, block, plan, first)

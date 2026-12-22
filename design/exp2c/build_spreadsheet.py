@@ -1,12 +1,11 @@
-"""The balance calculations of Exp 2c's two blocks as a workbook with live formulas
-(user, 2026-12-17: "present me a spread sheet and show me the calculations").
+"""The balance calculations of Exp 2c's block as a workbook with live formulas
+(user, 2026-12-17: "present me a spread sheet and show me the calculations"). The second
+block and its sheets went with it on 2026-12-22 (user: "we are entirely doing away with
+part 2").
 
 Writes design/exp2c/exp2c-balance.xlsx:
-  Summary          the two rules, and the result for each design
+  Summary          the two rules, and the result
   Block 1          the machines as built, then every calculation step by step
-  Block 2          same layout
-  Block 2 without M6, M7   a version that wasn't built, same layout
-  All pairs        Block 2: how often any two elements behaved the same
 
 The machine tables come from plan_check.py; everything else in the sheets is a formula on
 them, so changing a 1 or 0 there updates the rest. Each formula is written with the value
@@ -20,7 +19,7 @@ import xlsxwriter
 from xlsxwriter.utility import xl_col_to_name as col
 
 import plan_check as pc
-from build_session import BONUS_MIN_CORRECT
+from build_session import BONUS_MIN_CORRECT, N_QUESTIONS
 
 OUT = Path(__file__).resolve().parent / "exp2c-balance.xlsx"
 
@@ -31,20 +30,6 @@ BLOCK1 = {
     "teaches": {"M1": "types A and B go together; C is different", "M2": "types A, B and C go together", "M3": "types A and B differ",
                 "M4": "K L seen before the test machine rejects them", "M5": "types A and B differ (the reverse of M3)"},
 }
-BLOCK2 = {
-    "sheet": "Block 2", "plan": pc.HIERARCHY2, "tree": "[[A, B], [C], [D, E]]",
-    "types": [("A", "AB"), ("B", "CD"), ("C", "E"), ("D", "FG"), ("E", "HI"), ("other", "MN"), ("part 1", "KL")],
-    "asked_types": ["B", "C", "D"], "shown_types": ["A", "E"],
-    "teaches": {"M1": "types A and B go together, D and E go together; the two pairs differ", "M2": "types A and B differ",
-                "M3": "all five types go together", "M4": "types D and E differ", "M5": "types A and B differ (the reverse of M2)",
-                "M6": "type C differs from A", "M7": "type C differs from E", "M8": "types D and E differ (the reverse of M4)"},
-}
-# Not built: without the two machines that set C against one side. It shows why they're there.
-NO_C = {
-    **BLOCK2, "sheet": "Block 2 without M6, M7",
-    "plan": {**pc.HIERARCHY2, "training": [(m, seq) for m, seq in pc.HIERARCHY2["training"] if m not in ("M6", "M7")]},
-}
-
 FAVORS, EVEN, AGAINST, NEVER = "Works in our favor", "Even", "Leans against us", "Never tested together"
 FIRST = 3                 # first element column (D)
 RIGHT = "$B$3"            # on every design sheet: 1 if the right answer is active, 0 if idle
@@ -93,7 +78,12 @@ def design_sheet(book, d):
     ws = book.wb.add_worksheet(d["sheet"])
     ws.hide_gridlines(2)
     els = "".join(t for _, t in d["types"])
-    test, seq, asked, _ = plan["tests"][0]
+    test, seq, asked, truth = plan["tests"][0]
+    # The sheet covers the core questions. The others (user, 2026-12-22: B on M6, and questions
+    # on training machines) only count in the summary's same-answer table.
+    others = [e in truth for e in asked if plan["kinds"][e] != "critical"] \
+        + [e in pc.accepts(plan, m) for m, e, _ in plan.get("more", ())]
+    asked = [e for e in asked if plan["kinds"][e] == "critical"]
     right = pc.tree_active(plan)
     rows = {name: dict(r) for name, r in plan["training"]} | {test: dict(seq)}
     train = [name for name, _ in plan["training"]]
@@ -101,7 +91,8 @@ def design_sheet(book, d):
     ws.set_column(0, 0, 13); ws.set_column(1, 1, 13); ws.set_column(2, 2, 56); ws.set_column(FIRST, ncol, 9.5)
     ws.write(0, 0, f"{d['sheet']}: {d['tree']}", f["title"])
     ws.write(1, 0, f"The test machine ({test}) shows {', '.join(b for b, a in seq if a)} active and {', '.join(b for b, a in seq if not a)} idle, "
-             f"then asks about {', '.join(asked)}. The right answer, from the tree, is {'active' if right else 'idle'}.", f["note"])
+             f"then asks about {', '.join(asked)}. The right answer, from the tree, is {'active' if right else 'idle'}."
+             + (f" The block has {len(others)} more questions; only the summary's same-answer table counts them." if others else ""), f["note"])
     ws.write(2, 0, "Right answer", f["bl"]); ws.write(2, 1, int(right), f["input"]); ws.write(2, 2, "1 = active, 0 = idle", f["note"])
 
     ws.write(4, 0, "1. What each machine does", f["h2"])
@@ -226,7 +217,7 @@ def design_sheet(book, d):
     ws.freeze_panes(3, 0)
     ws.set_landscape(); ws.fit_to_pages(1, 0)
     return {"d": d, "machines": (f"A{top + 1}:A{line[test] + 1}", len(rows)), "elements": (f"{col(FIRST)}{top}:{col(FIRST + len(els) - 1)}{top}", len(els)),
-            "results": (grid, sum(map(len, rows.values()))), "questions": len(asked), "right": right, "history": history, "element": element, "types": types}
+            "results": (grid, sum(map(len, rows.values()))), "questions": len(asked), "others": others, "right": right, "history": history, "element": element, "types": types}
 
 
 def summary_sheet(book, ws, found):
@@ -235,7 +226,7 @@ def summary_sheet(book, ws, found):
     ws.set_column(0, 0, 30); ws.set_column(1, 5, 11); ws.set_column(6, 8, 19); ws.set_column(9, 9, 24)
     ws.write(0, 0, "Exp 2c: can the predictions be answered without the hierarchy?", f["title"])
     ws.write(1, 0, "Every number is calculated in the other sheets.", f["note"])
-    heads = ["Design", "Machines", "Elements", "Results shown", "Questions", "Right answer", "Highest share with the right answer, asked elements",
+    heads = ["Design", "Machines", "Elements", "Results shown", "Core questions", "Right answer", "Highest share with the right answer, asked elements",
              "Highest share same as a shown element that has the right answer", "Highest share same, type against type", "Either rule above 50%?"]
     for i, h in enumerate(heads):
         ws.write(3, i, h, f["headl" if not i else "head"])
@@ -262,28 +253,29 @@ def summary_sheet(book, ws, found):
 
     # One answer to every question, over the two blocks in the session.
     r = last + 1
-    ws.write(r, 0, "The same answer to every question, both blocks", f["h2"])
-    for i, h in enumerate(("Answer", "Correct", "Needed", "Bonus?")):
+    ws.write(r, 0, "The same answer to every question", f["h2"])
+    for i, h in enumerate(("Answer", "Core questions", "Other questions", "Correct", "Needed", "Bonus?")):
         ws.write(r + 1, i, h, f["headl" if not i else "head"])
     used = [(5 + k, s) for k, s in enumerate(found) if s["built"]]
     for k, answer in enumerate(("active", "idle")):
         y = r + 2 + k
-        n = sum(s["questions"] for _, s in used if state(s) == answer)
+        core = sum(s["questions"] for _, s in used if state(s) == answer)
+        other = sum(v == (answer == "active") for _, s in used for v in s["others"])
         ws.write(y, 0, f"Always {answer}", f["celll"])
-        ws.write_formula(y, 1, "=" + "+".join(f'IF(F{x}="{answer}",E{x},0)' for x, _ in used), f["cell"], n)
-        ws.write(y, 2, BONUS_MIN_CORRECT, f["input"])
-        ws.write_formula(y, 3, f'=IF(B{y + 1}>=C{y + 1},"Yes","No")', f["cell"], "Yes" if n >= BONUS_MIN_CORRECT else "No")
+        ws.write_formula(y, 1, "=" + "+".join(f'IF(F{x}="{answer}",E{x},0)' for x, _ in used), f["cell"], core)
+        ws.write(y, 2, other, f["input"])
+        ws.write_formula(y, 3, f"=B{y + 1}+C{y + 1}", f["cell"], core + other)
+        ws.write(y, 4, BONUS_MIN_CORRECT, f["input"])
+        ws.write_formula(y, 5, f'=IF(D{y + 1}>=E{y + 1},"Yes","No")', f["cell"], "Yes" if core + other >= BONUS_MIN_CORRECT else "No")
+    ws.write(r + 4, 0, "Other questions: B and G on M6 and J on M2 (active), J, K and H on M1 and A on M4 (idle); typed in from "
+             f"plan_check.py (user, 2026-12-22). Needed: build_session.py's bonus, {BONUS_MIN_CORRECT} of the {N_QUESTIONS} questions "
+             "(user, 2026-12-22: the four idle ones have no clear answer; \"always active\" reaching the cut-off is fine).", f["note"])
+    r += 1
     notes = [
         ("The two rules", None),
         ("Its own history", "An asked element must not have given the right answer on more than half of the machines that tested it."),
         ("One shown element", "An asked element must not have behaved like a shown element that has the right answer on more than half of the machines that tested both."),
         ("Below 50% is fine", "It leans against us. The rules only forbid numbers that work in our favor."),
-        ("Why block 2 has nine machines", None),
-        ("Fitting the tree", "Every machine must fit the tree. A machine that shows E (type C, on its own) with elements from both sides of it splits the top group, so E can only be set against one side at a time."),
-        ("M6 and M7", "On M3, E behaves like A and H. M6 sets it against type A, M7 against type E: 50% each. The sheet \"Block 2 without M6, M7\" shows 100% without them."),
-        ("M1", "It teaches the middle groups (types A with B, D with E) and sets type B against H and type D against A. With M3, that makes type B like type A, and type D like type E, twice."),
-        ("M2, M5, M4, M8", "So two machines must tell types A and B apart, and two types D and E. Each can show nothing else of the tree without splitting it."),
-        ("K and L", "The same elements as in block 1, where they are one type. The test machine accepts them; known from block 1, they need no machine of their own here (the model needs them known to answer)."),
     ]
     r += 4
     for head, text in notes:
@@ -298,39 +290,12 @@ def summary_sheet(book, ws, found):
     ws.set_landscape(); ws.fit_to_pages(1, 0)
 
 
-def all_pairs_sheet(book, d):
-    f, plan = book.f, d["plan"]
-    ws = book.wb.add_worksheet("All pairs")
-    ws.hide_gridlines(2)
-    els = "".join(t for _, t in d["types"])
-    ws.set_column(0, 0, 10); ws.set_column(1, len(els), 8)
-    ws.write(0, 0, "Block 2: how often did any two elements behave the same?", f["title"])
-    ws.write(1, 0, "Of the training machines that tested both. A dash: never tested together. The asked elements are C, E and F; the shown elements with the right answer (idle) are A and H. K and L come from block 1.", f["note"])
-    q, n0, n1 = "'Block 2'!", 9, 8 + len(plan["training"])
-    rows = [dict(r) for _, r in plan["training"]]
-    ws.write(3, 0, "", f["head"])
-    for i, x in enumerate(els):
-        ws.write(3, i + 1, x, f["head"]); ws.write(4 + i, 0, x, f["head"])
-        for j, y in enumerate(els):
-            if i == j:
-                ws.write(4 + i, j + 1, "", f["cell"]); continue
-            a, b = (f"{q}${col(FIRST + k)}${n0}:${col(FIRST + k)}${n1}" for k in (i, j))
-            both = [(w[x], w[y]) for w in rows if x in w and y in w]
-            share = sum(p == s for p, s in both) / len(both) if both else NOT
-            count = f"SUMPRODUCT(ISNUMBER({a})*ISNUMBER({b}))"
-            ws.write_formula(4 + i, j + 1, f'=IF({count}=0,"{NOT}",SUMPRODUCT(ISNUMBER({a})*ISNUMBER({b})*({a}={b}))/{count})', f["pct"], share)
-    rng = f"B5:{col(len(els))}{4 + len(els)}"
-    ws.conditional_format(rng, {"type": "3_color_scale", "min_type": "num", "mid_type": "num", "max_type": "num", "min_value": 0, "mid_value": 0.5,
-                                "max_value": 1, "min_color": "#9CCBEA", "mid_color": "#F4F6F8", "max_color": "#F3B48B"})
-
-
 if __name__ == "__main__":
     book = Book(OUT)
     first = book.wb.add_worksheet("Summary")
     found = []
-    for d, label, built in ((BLOCK1, "Block 1", True), (BLOCK2, "Block 2", True), (NO_C, "Block 2 without M6 and M7 (not built)", False)):
+    for d, label, built in ((BLOCK1, "Block 1", True),):
         found.append({**design_sheet(book, d), "label": label, "built": built})
-    all_pairs_sheet(book, BLOCK2)
     summary_sheet(book, first, found)
     first.activate()
     book.wb.close()

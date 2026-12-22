@@ -324,15 +324,29 @@ const SortTable = (() => {
   let width = HANDLE_W;
   let lastOpen = 0;
   let skipClick = false;
+  // Open time and openings since the page loaded, however it opened (the handle, a click,
+  // dragging an element in, the page): the runner reads them per screen (user, 2026-12-22:
+  // "record if the participant expanded the workbench when answering these predictions").
+  let openedAt = null;
+  let openMs = 0;
+  let openings = 0;
 
   // Fully open stops at the ledger, so elements can always be dragged from it.
   const maxWidth = () => window.innerWidth - ledgerPanel.getBoundingClientRect().right;
   const isClosed = () => width <= HANDLE_W;
 
   function setWidth(w) {
+    const wasClosed = isClosed();
     width = Math.max(HANDLE_W, Math.min(w, maxWidth()));
     root.style.setProperty("--sort-width", `${width}px`);
     root.classList.toggle("is-closed", isClosed());
+    if (wasClosed && !isClosed()) {
+      openedAt = performance.now();
+      openings++;
+    } else if (!wasClosed && isClosed() && openedAt != null) {
+      openMs += performance.now() - openedAt;
+      openedAt = null;
+    }
   }
 
   const open = () => setWidth(lastOpen || Math.max(420, maxWidth() * 0.6));
@@ -542,6 +556,42 @@ const SortTable = (() => {
       const el = topEl(box);
       return { ...plain(box), x: box.x, y: box.y, w: el?.offsetWidth ?? null, h: el?.offsetHeight ?? null };
     }),
+    /**
+     * Where everything on the Workbench is (user, 2026-12-22: "record their actual
+     * position so we can calculate the distance between each types' center"): every
+     * box, those inside boxes too, and every element, as a rectangle in px from the
+     * top left of the Workbench's scrollable area (x, y, w, h) with its centre (cx, cy).
+     * A box lists its own elements and the boxes directly inside it. Boxes size to
+     * their contents, so the numbers hold whether the Workbench is open or shut.
+     */
+    layout() {
+      const origin = canvas.getBoundingClientRect();
+      const r1 = (v) => Math.round(v * 10) / 10;
+      const rect = (node) => {
+        const el = canvas.querySelector(`[data-node="${node.id}"]`);
+        if (!el) return {};
+        const r = el.getBoundingClientRect();
+        const x = r.left - origin.left + canvas.scrollLeft;
+        const y = r.top - origin.top + canvas.scrollTop;
+        return { x: r1(x), y: r1(y), w: r1(r.width), h: r1(r.height), cx: r1(x + r.width / 2), cy: r1(y + r.height / 2) };
+      };
+      const boxes = [], elements = [];
+      const walk = (node, parent, depth) => {
+        if (!isBox(node)) {
+          elements.push({ id: node.id, elem: node.elem, label: node.label, box: parent, ...rect(node) });
+          return;
+        }
+        boxes.push({
+          id: node.id, parent, depth, name: node.name.trim(),
+          elements: node.items.filter((n) => !isBox(n)).map((n) => n.elem),
+          boxes: node.items.filter(isBox).map((n) => n.id),
+          ...rect(node),
+        });
+        node.items.forEach((n) => walk(n, node.id, depth + 1));
+      };
+      topBoxes.forEach((box) => walk(box, null, 0));
+      return { open: !isClosed(), width: Math.round(width), view: { w: canvas.clientWidth, h: canvas.clientHeight }, boxes, elements };
+    },
     /** Every change, with timestamps (and the phase, once one is set). */
     getEvents: () => [...events],
     /** Add to that log from outside, e.g. a palette search. */
@@ -594,6 +644,8 @@ const SortTable = (() => {
       record("load", { boxes: groups.map((ids) => ids.map((id) => String(id).toUpperCase())) });
     },
     isOpen: () => !isClosed(),
+    /** { open, openings, openMs }: now, and in all since the page loaded. */
+    openStats: () => ({ open: !isClosed(), openings, openMs: openMs + (openedAt == null ? 0 : performance.now() - openedAt) }),
     openWide: () => slideTo(maxWidth()),
     close: () => slideTo(HANDLE_W),
   };

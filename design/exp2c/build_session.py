@@ -1,7 +1,7 @@
 """Build the Exp 2c config from the plan in plan_check.py (edit the plan there):
 
-  public/data/blocks-config-exp2c.json   the session: flat practice, then the two hierarchy
-                                         blocks (exp2.html?config=exp2c; add &test=1 for
+  public/data/blocks-config-exp2c.json   the session: flat practice, then the hierarchy
+                                         block (exp2.html?config=exp2c; add &test=1 for
                                          the engine's test mode: no intro or practice,
                                          elements A, B, C... in order)
 
@@ -9,15 +9,17 @@ plan_check.check() runs first. The conjunctive design has its own copy of these 
 in design/exp2-conjunctive.
 
 Elements: within a block every role is its own symbol family (there are 20, of four symbols
-each). The session needs 12 + 13 + 8, so families repeat between stages, always with
-another symbol, and the practice and block 1, which follow each other, share none
-(elements.drawPerBlock). Labels are letters (elements.labels = "letters"), drawn per
+each). The session needs 12 + 8, and the practice and the block, which follow each other,
+share none (elements.drawPerBlock). Labels are letters (elements.labels = "letters"), drawn per
 session: the elements of a base type ("types" in a block, "groups" in the practice) get
 neighbouring letters (user, 2026-12-17), each run of letters at a random place in the
-alphabet. The blocks share no letter; the practice shares some with block 2.
+alphabet.
 
-Machines: the blocks draw six and nine from 19 (machines.drawPerBlock), and the practice
-takes three of the four left, so no machine appears twice. 13-19 were drawn for this
+One block (user, 2026-12-22: "we are entirely doing away with part 2. ... Everything is on
+part 1"); the second is kept in plan_check.py as a record only.
+
+Machines: the block draws six from 19 (machines.drawPerBlock), and the practice takes
+three of the rest, so no machine appears twice. 13-19 were drawn for this
 (design/machines; src/Machines has them under the originals' names; user, 2026-12-17: "we
 can add one more machine too since we are creating new"). Elements may carry over from an
 earlier block (user, 2026-12-17: "share elements"): a block's "known" types are the earlier
@@ -38,7 +40,11 @@ predictions earn it.
 
 Each question carries three model predictions: 'model' (jr_sim's clash rule),
 'modelLocalNeg' (idle results stay local) and 'modelLargerGivesWay' (in a clash the
-larger group gives way), and what it is for ('testType': critical, the only kind now).
+larger group gives way), and what it is for ('testType': critical, easy or control).
+Block 1 also asks about elements on training machines (plan_check "more"; user,
+2026-12-22). In real sessions a block's questions on the test machine come first in a
+random order (the engine shuffles a run of questions on one machine), then those others
+in a random order ('shuffleGroup' puts them in one run). Test mode keeps the config order.
 
 Run:  python3 design/exp2c/build_session.py
 """
@@ -55,7 +61,8 @@ FAMILIES = list("ABCDEFGHIJKLMNOPQRST")
 PRACTICE_SORT = False
 
 # Attention checks (user, 2026-12-17): five, all about a pair: "have these two elements
-# behaved the same way on every machine so far?". The "did this machine activate with this
+# behaved the same way on every machine that has tested both?" (wording since 2026-12-22,
+# user: say the checks are about machines where both were tested). The "did this machine activate with this
 # element?" kind is gone, from the practice too. With A = AB, B = CDE, C = FG, the tree is
 # [[A, B], C], and two checks are about its two splits: one element from A and one from B,
 # and one from B and one from C. The other three: within B, within another type, and between
@@ -75,6 +82,7 @@ CHECKS = {
         (10, "K", "L", "yes", "within another type"),  # alike on M4 and M6
         (12, "B", "C", "no", "A and B"),             # alike on M1 and M2, different on M3 and M5
     ],
+    # Dropped with block 2 (2026-12-22); unused.
     # [[A, B], [C], [D, E]] with A = AB, B = CD, C = E, D = FG, E = HI: one check for each
     # split under the top group that a check can reach, one within B, one within another
     # type. C (E) can't be in a check: M6 and M7 show it with one side only.
@@ -98,13 +106,34 @@ ATTENTION_FAIL_LIMIT = 4
 
 
 # Right predictions that earn the bonus. The user's rule is two of three (2026-12-17, when
-# there was one block); with three questions in each of two blocks that is four of six. One
-# block's right answers are active and the other's idle, so the same answer throughout gets three.
-BONUS_MIN_CORRECT = 4
+# there was one block); with three questions in each of two blocks that was four of six. With
+# ten questions (user, 2026-12-22: seven in block 1, three in block 2) two thirds was seven.
+# Then eleven (user, 2026-12-22: G on M6 added) and the user's cut-off, eight of eleven.
+# Then block 2 went (user, 2026-12-22), and its three questions with it: eight questions,
+# six of them active. User, 2026-12-22: "The cutoff should be 6 of 8. The proliferation of
+# active is fine -- they don't see the answer before the end. We don't need 3 extra
+# questions." So "always active" earns the bonus too; the outcomes come only after the last
+# prediction (outcomes: atEnd), so nobody learns that from the answers.
+# Then K and H on M1 (user, 2026-12-22): ten questions, six active and four idle. User,
+# 2026-12-22: "I think the cutoff is 6 out of 10. The rest 4 don't have a clear answer" (the
+# four controls, J K H on M1 and A on M4: their answers hold only if a machine accepts one
+# group of the tree). All ten still count; "always active" gets six and earns it, as with
+# 6 of 8 above.
+BONUS_MIN_CORRECT = 6
+N_QUESTIONS = 10
+
+# Real participants (user, 2026-12-22): Prolific only. Exp 1's paid consent form ("Same as
+# Exp 1": $4, about 20 minutes, a $2 bonus, here for BONUS_MIN_CORRECT right predictions of
+# N_QUESTIONS), every entry saved to the server (exp2_* tables), Exp 1's debrief for
+# everyone, then Prolific's completion link. Test mode (?test=1) drops all of it and saves
+# nothing; it alone shows the pilot report (showProbeSummary).
+# Placeholder (user, 2026-12-22): Exp 2c's own Prolific code, to set before launch. While
+# None the last page says it's missing instead of sending people to Prolific.
+PROLIFIC_COMPLETION_CODE = None
 
 
 def check_same(shown, x, y):
-    """The answer to "have x and y behaved the same way on every machine so far?", from
+    """The answer to "have x and y behaved the same way on every machine that has tested both?", from
     shown = [(machine, element, active), ...]: Yes if every machine treated them alike, No
     if some machine treated them differently. Refused if any machine has shown only one of
     the two so far: the question would be ambiguous (user, 2026-12-17)."""
@@ -181,8 +210,25 @@ def block_def(block, condition, earlier=()):
                            "model": preds["generalized"][name][e],
                            "modelLocalNeg": preds["local"][name][e],
                            "modelLargerGivesWay": preds["larger gives way"][name][e]})
-    n_asked = sum(len(asked) for _, _, asked, _ in block["tests"])
+    # Questions on training machines (user, 2026-12-22), after the test machine's. No segment:
+    # the engine reorders segments (shuffleTestMachines) only when a block has two or more.
+    # The ones with a clear answer come first, the controls last (user, 2026-12-22: "all
+    # control trials will always come after the actual 6 trials that have a correct answer").
+    # The engine shuffles only within a run of one shuffleGroup, so the runs keep this order:
+    # the test machine's questions, then "more-easy", then "more-control".
+    more = sorted(block.get("more", ()), key=lambda q: q[2] == "control")
+    for m, e, kind in more:
+        trials.append({"type": "probe", "machineSlot": alias[m], "round": 1, "shuffleGroup": f"more-{kind}",
+                       "elementRole": role[e], "testType": kind, "critical": False,
+                       "state": "a" if e in pc.accepts(block, m) else "r",
+                       "model": preds["generalized"][m][e],
+                       "modelLocalNeg": preds["local"][m][e],
+                       "modelLargerGivesWay": preds["larger gives way"][m][e]})
+    n_asked = sum(len(asked) for _, _, asked, _ in block["tests"]) + len(block.get("more", ()))
     assert all(t["type"] == "probe" for t in trials[-n_asked:]), "the predictions must be the last trials"
+    asked_kinds = [t["testType"] for t in trials[-n_asked:]]
+    first_control = asked_kinds.index("control") if "control" in asked_kinds else len(asked_kinds)
+    assert all(k == "control" for k in asked_kinds[first_control:]), "the controls come last"
     kinds = [t["type"] for t in trials]
     assert kinds.count("attentionCheck") == 0 and kinds.count("sameCheck") == 5
     return {
@@ -239,10 +285,14 @@ def practice_def():
     }
 
 
-def config(blocks, *, practice, comment):
+def config(blocks, *, practice, comment, participants=None):
     return {
         "_comment": comment,
+        **({"participants": participants} if participants else {}),
         "screens": "list",
+        # With one part, the page that shows its machines and elements (the part page,
+        # user 2026-12-17) still comes before it, as "The Machines".
+        "machinesPage": True,
         "bonus": {"minCorrect": BONUS_MIN_CORRECT},
         "machines": {"groups": [list(range(1, 20))], "drawPerBlock": True},
         "elements": {"majorClasses": FAMILIES, "symbolsPerBase": 1, "drawPerBlock": True, "labels": "letters"},
@@ -257,7 +307,7 @@ def config(blocks, *, practice, comment):
             "shuffleBlocks": False,
         },
         "debug": {"skipIntro": False, "skipTutorial": True, "skipTransitions": False,
-                  "skipAttentionChecks": False, "attentionFailLimit": ATTENTION_FAIL_LIMIT, "showProbeSummary": True,
+                  "skipAttentionChecks": False, "attentionFailLimit": ATTENTION_FAIL_LIMIT, "showProbeSummary": False,
                   "skipPractice": practice is None},
         **({"practice": practice} if practice else {}),
         "blocks": blocks,
@@ -278,19 +328,26 @@ def write(name, cfg):
 GENERATED = "GENERATED by design/exp2c/build_session.py from plan_check.py; edit those, not this. "
 
 if __name__ == "__main__":
-    blocks = [block_def(pc.HIERARCHY, "exp2c_hierarchy"), block_def(pc.HIERARCHY2, "exp2c_hierarchy2", [pc.HIERARCHY])]
+    # One block (user, 2026-12-22: "we are entirely doing away with part 2").
+    blocks = [block_def(pc.HIERARCHY, "exp2c_hierarchy")]
     assert all(len(role_map(b)) <= len(FAMILIES) for b in pc.BLOCKS), "within a block each role needs its own family"
     n_questions = sum(t["type"] == "probe" for b in blocks for t in b["trials"])
-    assert n_questions == 6 and 3 * BONUS_MIN_CORRECT >= 2 * n_questions > 3 * (BONUS_MIN_CORRECT - 1), "two thirds right"
-    # The same answer to every question earns nothing.
-    for state in "ar":
-        assert sum(t.get("state") == state for b in blocks for t in b["trials"] if t["type"] == "probe") < BONUS_MIN_CORRECT
+    # The cut-off is the user's (no longer two thirds, since 2026-12-22: 6 of 10).
+    assert n_questions == N_QUESTIONS and 0 < BONUS_MIN_CORRECT <= n_questions
+    # The same answer to every question: it earned nothing until block 2 went; since then
+    # "always active" reaches the cut-off, which the user accepted (2026-12-22, above).
+    for state, word in (("a", "active"), ("r", "idle")):
+        n = sum(t.get("state") == state for b in blocks for t in b["trials"] if t["type"] == "probe")
+        print(f"  always {word}: {n} of {N_QUESTIONS} right" + (" (earns the bonus; accepted by the user)" if n >= BONUS_MIN_CORRECT else ""))
     pc.check_practice()
-    write("exp2c", config(blocks, practice=practice_def(), comment=GENERATED
-          + "Exp 2c session, one History cell per screen: practice, then two hierarchy blocks. Block 1: roles eA..eL, "
+    write("exp2c", config(blocks, practice=practice_def(),
+                          participants={"consent": "paid", "prolificCompletionCode": PROLIFIC_COMPLETION_CODE},
+                          comment=GENERATED
+          + "Exp 2c session, one History cell per screen: practice, then one hierarchy block (the second was dropped, "
+            "2026-12-22). Roles eA..eL, "
             "the tree [[[A B] [C D E]] [F G]] with H I J and K L outside it; the test machine shows A F active, K L "
-            "idle and asks C, D, E. Block 2: roles eA..eN (the same names; other elements but for eK eL, block 1's), the tree [[[A B] [C D]] [E] [[F G] [H I]]] with M N and block 1's K L "
-            "outside it; the test machine shows A H idle, K L active and asks C, E, F. Five attention checks each, "
+            "idle and asks C, E, D (core), B and G (easy), then J on M2 (easy, H I J are one type), J on M1, A on M4, K and H on M1 "
+            "(controls). Five attention checks, "
             "every one about a pair of elements. 'state' is the outcome, shown after each block's last prediction "
             "(outcomes: atEnd)."))
     for b in blocks:
